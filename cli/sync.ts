@@ -293,7 +293,7 @@ function buildAgentsManagedBlock(
     "",
     "- Enable local hooks (`git config core.hooksPath .githooks`) and verify `ast-grep scan --error` before opening a PR.",
     "- Fork contributors without `but` installed may use standard `git` locally, provided branch names (`<type>/<slug>`) and Conventional Commits match repository standards.",
-    "- Non-owner, non-maintainer contributors (and agents on their behalf) MUST disclose AI assistance via `Generated-by:` or `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.",
+    "- Repository owners and maintainers do **not** add `Generated-by:`, `Assisted-by:`, or PR AI disclosure sections on their commits or PRs; non-owner, non-maintainer contributors (and agents on their behalf) MUST disclose AI assistance via `Generated-by:` or `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.",
     MANAGED_END,
   );
   return lines.join("\n");

@@ -16,6 +16,6 @@ Use this skill whenever crafting commit messages, PR titles, or amending commit 
 2. **Separator**: Put exactly one blank line between subject and body.
 3. **Body**: Wrap prose lines at 72 characters (URLs, fenced code blocks, Markdown tables, and trailers are exempt). Explain *why*, not just what changed.
 4. **Trailers**: Use `BREAKING CHANGE: <summary>`, `Closes #<n>`, `Refs #<n>`.
-5. **External contributor AI attribution**: Non-owner, non-maintainer contributors (and agents on their behalf) must add `Generated-by: <Harness (Model)>` (solely/mostly agent-authored) or `Assisted-by: <Harness (Model)>` (human-driven with AI assistance); never `Co-authored-by:` for AI tools (reserve `Co-authored-by:` for humans).
+5. **AI Attribution Policy**: Repository owners and maintainers do **not** add `Generated-by:`, `Assisted-by:`, or PR AI disclosure sections on their commits or PRs. Non-owner, non-maintainer contributors (and agents on their behalf) MUST disclose honestly via `Generated-by: <Harness (Model)>` (solely/mostly agent-authored) or `Assisted-by: <Harness (Model)>` (human-driven with AI assistance); never use `Co-authored-by:` for AI tools (reserve `Co-authored-by:` for humans).
 
 See `.rules/core/commits.md` for full Good vs. Bad examples.

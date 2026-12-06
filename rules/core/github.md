@@ -45,14 +45,15 @@ Starter templates (copied on `init --templates` without overwriting existing fil
 
 - Use **SemVer** tags (`vX.Y.Z`).
 - Automate releases via `release-please` (`reusable-release-please.yml`): merges on `main` maintain a Release PR that updates `CHANGELOG.md`, bumps versions, tags `vX.Y.Z`, and publishes a GitHub Release categorized by `.github/release.yml`.
+- For pre-1.0 repositories, keep `"bump-minor-pre-major": true` and `"bump-patch-for-minor-pre-major": true` in `release-please-config.json` so `feat:` and `fix:` commits bump patch versions, and leave Release PRs open to batch work until ready to publish.
 
 ## Security & Labels
 
 - **Security controls**: `rules github apply` enables Dependabot vulnerability alerts, automated security fixes, and private vulnerability reporting (on public repos); enable Secret Scanning + Push Protection in GitHub repository security settings.
 - **Workflow permissions**: Default `GITHUB_TOKEN` to `read`, while enabling `can_approve_pull_request_reviews` where automation (`release-please`) creates PRs.
 - **Standard labels**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `ci`, `security`, `breaking`, `dependencies`, `needs-triage`, `slop-review`, `slop-override`, `stack`.
-- **Duplicate default pruning & auto-labeling**: `rules github apply` prunes redundant GitHub default labels (`bug`, `documentation`, `enhancement`) and keeps `good first issue` / `help wanted` / `question` / `duplicate` / `wontfix` intact. Always pass `--label` when opening PRs manually; `reusable-pr-labeler.yml` also derives type/area/stack labels automatically, and `reusable-stack-guard.yml` enforces bottom-up merging for stacked PRs.
-- **Issue Types & Saved Views**: Issue forms set native GitHub Issue Types (`type: Bug`, `type: Feature`, `type: Task`). Recommended personal dashboard (`github.com/issues`) Saved Views:
+- **Duplicate default pruning & auto-labeling**: `rules github apply` prunes redundant GitHub default labels (`bug`, `documentation`, `enhancement`) and keeps `good first issue` / `help wanted` / `question` / `duplicate` / `wontfix` intact. Omit `--label` when calling `gh pr create` so `reusable-pr-labeler.yml` applies labels and auto-assigns the PR author cleanly on `opened` without triggering a `labeled` concurrency cancellation (add extra labels afterward via `gh pr edit` if needed). `reusable-stack-guard.yml` enforces bottom-up merging for stacked PRs.
+- **Maintainer Issues & Saved Views**: Use GitHub Issues (`Bug`, `Feature`, `Task`) + `Closes #<n>` for deferred ideas, multi-PR specs, and durable agent briefs, while skipping Projects and Milestones unless explicitly needed. Recommended personal dashboard (`github.com/issues`) Saved Views:
   - Bugs: `owner:drktgh is:open type:Bug`
   - Features: `owner:drktgh is:open type:Feature`
   - Needs Triage / Slop: `owner:drktgh is:open (label:needs-triage OR label:slop-review)`
@@ -63,8 +64,8 @@ Starter templates (copied on `init --templates` without overwriting existing fil
 Apply all GitHub settings, security controls, labels, and rulesets in one idempotent command:
 
 ```sh
-bun run rules github apply --repo owner/name
-bun run rules doctor --github --repo owner/name
+bunx github:drktgh/rules github apply --repo owner/name
+bunx github:drktgh/rules doctor --github --repo owner/name
 ```
 
 ## Examples
@@ -98,7 +99,7 @@ Closes #18
 ### Applying Governance With Custom Status Checks
 
 ```sh
-bun run rules github apply \
+bunx github:drktgh/rules github apply \
   --repo drktgh/rules \
   --checks "commits / Validate Conventional Commits,Test and Scan ast-grep Rules,CLI Tests and Build Check"
 ```
