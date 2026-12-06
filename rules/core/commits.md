@@ -99,31 +99,31 @@ BREAKING CHANGE: Non-interactive `rules init --stacks ts` now writes
 
 Body with exempt fenced code block:
 
-```text
+````text
 docs(ts): document oxlint and oxfmt verification scripts
 
 ```sh
 bunx oxlint --deny-warnings && bunx oxfmt --check .
 ```
-```
+````
 
 ### Bad
 
 ```text
-# Fails: trailing period on subject
+# Fails hook: trailing period on subject
 feat(cli): add sync command.
 
-# Fails: past tense instead of imperative mood
+# Fails review: past tense instead of imperative mood
 feat(cli): added sync command
 
-# Fails: missing type/scope prefix and vague subject
+# Fails review: vague subject
 fix: stuff
 
-# Fails: missing blank line between subject and body
+# Fails hook: missing blank line between subject and body
 fix(sync): handle empty manifest
 The manifest reader crashed when files was omitted.
 
-# Fails: prose body line exceeds 72 characters
+# Fails hook: prose body line exceeds 72 characters
 feat(ci): add workflow
 
 This prose sentence is intentionally longer than seventy-two characters so the commit-msg hook rejects it.

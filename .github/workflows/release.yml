@@ -6,9 +6,11 @@ on:
       - main
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   release-please:
+    permissions:
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/reusable-release-please.yml

@@ -64,13 +64,21 @@ Any repository can call the shared SHA-pinned governance and release workflows d
 ## Local Development & Verification
 
 ```sh
-# Run CLI unit tests
+# Run all tests (unit + E2E consumer matrix + dogfood parity + docs-as-tests)
 bun test
+
+# Or run targeted suites
+bun run test:unit
+bun run test:e2e
+bun run test:integrity
+
+# Refresh dogfooded copies (.rules/hooks, .agents/*, community files)
+bun run dogfood:sync
 
 # Run all 14 ast-grep rule test suites
 bun run ast:test
 
-# Scan cli/ with TypeScript ast-grep rules
+# Scan TypeScript sources with ast-grep rules
 bun run ast:scan
 
 # Enable local git hooks in this repo

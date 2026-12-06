@@ -16,6 +16,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate PR title and commit messages
         env:
@@ -51,58 +52,69 @@ jobs:
 
           check_full_message() {
             sha="$1"
+            tmp_msg="$(mktemp)"
+            git show -s --format=%B "$sha" > "$tmp_msg"
+
             line_no=0
             expect_blank=0
             in_code=0
 
-            git show -s --format=%B "$sha" | {
-              while IFS= read -r line || [ -n "$line" ]; do
-                line="$(printf '%s' "$line" | tr -d '\r')"
-                if [ "$line_no" -eq 0 ]; then
-                  if [ -z "$line" ]; then
-                    continue
-                  fi
-                  line_no=1
-                  check_subject "$line" "commit $sha subject"
-                  case "$line" in
-                    "Merge "*|"Revert "*) return 0 ;;
-                  esac
-                  expect_blank=1
+            while IFS= read -r line || [ -n "$line" ]; do
+              line="$(printf '%s' "$line" | tr -d '\r')"
+              if [ "$line_no" -eq 0 ]; then
+                if [ -z "$line" ]; then
                   continue
                 fi
-
-                line_no=$((line_no + 1))
-                if [ "$expect_blank" -eq 1 ]; then
-                  expect_blank=0
-                  if [ -n "$line" ]; then
-                    echo "error: commit $sha body must be separated from subject by a blank line" >&2
-                    return 1
-                  fi
-                  continue
-                fi
-
-                case "$line" in
-                  '```'*)
-                    if [ "$in_code" -eq 0 ]; then in_code=1; else in_code=0; fi
-                    continue
-                    ;;
-                esac
-                if [ "$in_code" -eq 1 ] || [ -z "$line" ]; then
-                  continue
-                fi
-                case "$line" in
-                  *"http://"*|*"https://"*) continue ;;
-                  \|*|" "\|*|"  "\|*) continue ;;
-                esac
-                if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
-                  continue
-                fi
-                if [ "${#line}" -gt 72 ]; then
-                  echo "error: commit $sha body line exceeds 72 chars (${#line}): '$line'" >&2
+                line_no=1
+                if ! check_subject "$line" "commit $sha subject"; then
+                  rm -f "$tmp_msg"
                   return 1
                 fi
-              done
-            }
+                case "$line" in
+                  "Merge "*|"Revert "*)
+                    rm -f "$tmp_msg"
+                    return 0
+                    ;;
+                esac
+                expect_blank=1
+                continue
+              fi
+
+              line_no=$((line_no + 1))
+              if [ "$expect_blank" -eq 1 ]; then
+                expect_blank=0
+                if [ -n "$line" ]; then
+                  echo "error: commit $sha body must be separated from subject by a blank line" >&2
+                  rm -f "$tmp_msg"
+                  return 1
+                fi
+                continue
+              fi
+
+              case "$line" in
+                '```'*)
+                  if [ "$in_code" -eq 0 ]; then in_code=1; else in_code=0; fi
+                  continue
+                  ;;
+              esac
+              if [ "$in_code" -eq 1 ] || [ -z "$line" ]; then
+                continue
+              fi
+              case "$line" in
+                *"http://"*|*"https://"*) continue ;;
+                \|*|" "\|*|"  "\|*) continue ;;
+              esac
+              if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
+                continue
+              fi
+              if [ "${#line}" -gt 72 ]; then
+                echo "error: commit $sha body line exceeds 72 chars (${#line}): '$line'" >&2
+                rm -f "$tmp_msg"
+                return 1
+              fi
+            done < "$tmp_msg"
+
+            rm -f "$tmp_msg"
           }
 
           if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_target" ]; then
@@ -114,23 +126,26 @@ jobs:
             RANGE="${GITHUB_SHA}"
           fi
 
+          tmp_shas="$(mktemp)"
           if [ "$RANGE" = "$GITHUB_SHA" ]; then
-            SHAS="$GITHUB_SHA"
+            printf '%s\n' "$GITHUB_SHA" > "$tmp_shas"
           else
-            SHAS="$(git rev-list "$RANGE")"
+            git rev-list "$RANGE" > "$tmp_shas"
           fi
 
-          if [ -z "$SHAS" ]; then
+          if [ ! -s "$tmp_shas" ]; then
+            rm -f "$tmp_shas"
             echo "No commits to validate in range $RANGE."
             exit 0
           fi
 
           FAILED=0
-          for sha in $SHAS; do
-            if ! check_full_message "$sha"; then
+          while IFS= read -r sha || [ -n "$sha" ]; do
+            if [ -n "$sha" ] && ! check_full_message "$sha"; then
               FAILED=1
             fi
-          done
+          done < "$tmp_shas"
+          rm -f "$tmp_shas"
 
           if [ "$FAILED" -ne 0 ]; then
             exit 1

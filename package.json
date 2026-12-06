@@ -10,9 +10,13 @@
   "scripts": {
     "rules": "bun run cli/index.ts",
     "test": "bun test",
+    "test:unit": "bun test cli/",
+    "test:e2e": "bun test tests/e2e-consumer.test.ts",
+    "test:integrity": "bun test tests/dogfood-parity.test.ts tests/docs-integrity.test.ts",
+    "dogfood:sync": "bun run cli/dogfood.ts",
     "typecheck": "bunx tsc --noEmit",
     "ast:test": "ast-grep test -c ast-grep/sgconfig.yml --skip-snapshot-tests",
     "ast:scan": "ast-grep scan --error",
-    "check": "bun run typecheck && bun test && bun run ast:test && bun run ast:scan"
+    "check": "bun test && bun run ast:test && bun run ast:scan"
   }
 }

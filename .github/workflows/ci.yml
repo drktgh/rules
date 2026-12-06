@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -44,6 +46,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -51,11 +55,93 @@ jobs:
       - name: Install @ast-grep/cli
         run: bun add -g @ast-grep/cli@0.51.1
 
-      - name: Run unit tests
+      - name: Run full test suite
         run: bun test
 
       - name: Verify CLI bundle check
         run: bun build cli/index.ts --target=bun --outdir=/tmp/rules-build-check
+
+  workflow-lint:
+    name: Lint and Audit Workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run actionlint
+        run: |
+          curl -fsSL -o /tmp/actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint -color
+
+      - name: Run zizmor audit
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          inputs: .github/workflows
+          advanced-security: false
+          annotations: true
+
+  template-verify:
+    name: Verify Starter Config Templates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+
+      - name: Install golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          install-only: true
+          version: v2
+
+      - name: Verify TypeScript templates (Oxlint, Oxfmt, Biome)
+        run: |
+          bun add -g oxlint oxlint-tsgolint oxfmt @biomejs/biome@1.9.4
+          mkdir -p /tmp/ts-verify
+          cp tsconfig.json /tmp/ts-verify/tsconfig.json
+          cp templates/typescript/.oxlintrc.json /tmp/ts-verify/.oxlintrc.json
+          cp templates/typescript/.oxfmtrc.json /tmp/ts-verify/.oxfmtrc.json
+          cp templates/typescript/biome.json /tmp/ts-verify/biome.json
+          printf 'export const greeting = "hello";\n' > /tmp/ts-verify/sample.ts
+          oxlint -c /tmp/ts-verify/.oxlintrc.json /tmp/ts-verify/sample.ts
+          oxfmt --check -c /tmp/ts-verify/.oxfmtrc.json /tmp/ts-verify/sample.ts
+          biome check --config-path /tmp/ts-verify /tmp/ts-verify/sample.ts
+
+      - name: Verify Go template (.golangci.yml)
+        run: |
+          golangci-lint config verify -c templates/golang/.golangci.yml
+          mkdir -p /tmp/go-verify
+          printf 'module example.com/verify\n\ngo 1.22\n' > /tmp/go-verify/go.mod
+          printf 'package main\n\nfunc main() {}\n' > /tmp/go-verify/main.go
+          cp templates/golang/.golangci.yml /tmp/go-verify/.golangci.yml
+          (cd /tmp/go-verify && golangci-lint run)
+
+      - name: Verify Rust template (clippy.toml)
+        run: |
+          mkdir -p /tmp/clippy-verify/src
+          cat << 'EOF' > /tmp/clippy-verify/Cargo.toml
+          [package]
+          name = "verify"
+          version = "0.1.0"
+          edition = "2021"
+          EOF
+          printf 'pub fn ok() -> i32 { 1 }\n' > /tmp/clippy-verify/src/lib.rs
+          cp templates/rust/clippy.toml /tmp/clippy-verify/clippy.toml
+          cargo clippy --manifest-path /tmp/clippy-verify/Cargo.toml -- -D warnings
 
   dependency-review:
     if: github.event_name == 'pull_request'
