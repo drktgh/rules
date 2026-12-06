@@ -31,6 +31,9 @@ bun run rules init --stacks go,rust --templates --target ../my-service
 # Provision GitHub repo settings, security flags, standard labels, and branch/tag rulesets via gh
 bun run rules github apply --repo owner/my-app
 
+# Run deterministic PR quality & slop checks locally against origin/main
+bun run rules slop check --base origin/main --markdown
+
 # Check for drift against drktgh/rules
 bun run rules status --target ../my-app
 
@@ -55,9 +58,10 @@ Synced repositories receive:
 
 Any repository can call the shared SHA-pinned governance and release workflows directly:
 
-- `drktgh/rules/.github/workflows/reusable-commits.yml@main` — Conventional Commits subject & body check
+- `drktgh/rules/.github/workflows/reusable-commits.yml@main` — Conventional Commits subject, body & `Assisted-by:` check
 - `drktgh/rules/.github/workflows/reusable-ast-grep.yml@main` — `ast-grep scan --error`
 - `drktgh/rules/.github/workflows/reusable-dependency-review.yml@main` — PR dependency vulnerability gate
+- `drktgh/rules/.github/workflows/reusable-slop-check.yml@main` — Role-tiered PR slop heuristics (`needs-triage`, `slop-review`, `slop-override`)
 - `drktgh/rules/.github/workflows/reusable-release-please.yml@main` — Automated SemVer Release PRs, `CHANGELOG.md`, `vX.Y.Z` tags, and GitHub Releases
 - `drktgh/rules/.github/workflows/reusable-attest.yml@main` — SLSA build provenance attestations (`actions/attest-build-provenance`)
 

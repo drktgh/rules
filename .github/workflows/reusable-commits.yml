@@ -31,6 +31,7 @@ jobs:
 
           SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
           TRAILER_PATTERN='^([A-Za-z][A-Za-z0-9-]*|BREAKING[- ]CHANGE): .+$'
+          AI_COAUTHOR_PATTERN='^Co-authored-by:.*(noreply@anthropic\.com|claude|copilot|cursor|chatgpt|openai|codex|gemini|antigravity|aider|devin|windsurf)'
 
           check_subject() {
             subject="$1"
@@ -105,6 +106,11 @@ jobs:
                 \|*|" "\|*|"  "\|*) continue ;;
               esac
               if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
+                if printf '%s\n' "$line" | grep -Eiq "$AI_COAUTHOR_PATTERN"; then
+                  echo "error: commit $sha uses Co-authored-by for an AI tool; use 'Assisted-by: <Tool (Model)>' instead" >&2
+                  msg_failed=1
+                  break
+                fi
                 continue
               fi
               if [ "${#line}" -gt 72 ]; then

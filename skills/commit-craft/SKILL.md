@@ -16,6 +16,6 @@ Use this skill whenever crafting commit messages, PR titles, or amending commit 
 2. **Separator**: Put exactly one blank line between subject and body.
 3. **Body**: Wrap prose lines at 72 characters (URLs, fenced code blocks, Markdown tables, and trailers are exempt). Explain *why*, not just what changed.
 4. **Trailers**: Use `BREAKING CHANGE: <summary>`, `Closes #<n>`, `Refs #<n>`.
-5. **External contributor AI attribution**: Non-owner contributors (and agents on their behalf) must add `Co-authored-by:` or `Assisted-by:`.
+5. **External contributor AI attribution**: Non-owner contributors (and agents on their behalf) must add `Assisted-by: <Tool (Model)>` (never `Co-authored-by:` for AI tools; reserve `Co-authored-by:` for humans).
 
 See `.rules/core/commits.md` for full Good vs. Bad examples.

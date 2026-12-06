@@ -51,16 +51,16 @@ Use standard trailers at the end of the commit message after a blank line:
 
 ### AI Attribution (External Contributors)
 
-Contributors who are **not** repository owners MUST acknowledge AI coding assistants that contributed to a commit using standard trailers (optional for repository owners):
+Contributors who are **not** repository owners (`contributor` role) MUST acknowledge AI coding assistants using `Assisted-by:` (optional for `owner`/`maintainer`). **Never** use `Co-authored-by:` for AI tools—reserve `Co-authored-by:` for human co-authors so AI accounts are not added to GitHub's Contributors list:
 
 ```text
-Co-authored-by: Claude <noreply@anthropic.com>
+Assisted-by: Antigravity (Gemini)
 ```
 
 or:
 
 ```text
-Assisted-by: Antigravity (Gemini)
+Assisted-by: Claude Code (Claude)
 ```
 
 ## Examples
@@ -127,4 +127,11 @@ The manifest reader crashed when files was omitted.
 feat(ci): add workflow
 
 This prose sentence is intentionally longer than seventy-two characters so the commit-msg hook rejects it.
+
+# Fails hook: AI Co-authored-by trailer pollutes GitHub Contributors
+fix(cli): parse empty flags
+
+Assisted-by is required for AI tools instead of Co-authored-by.
+
+Co-authored-by: Claude <noreply@anthropic.com>
 ```

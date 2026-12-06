@@ -370,7 +370,7 @@ describe("syncTarget and checkStatus", () => {
 
     const agentsMd = fs.readFileSync(path.join(target, "AGENTS.md"), "utf8");
     expect(agentsMd).toContain("External Contributors & AI Attribution");
-    expect(agentsMd).toContain("Co-authored-by:");
+    expect(agentsMd).toContain("Assisted-by:");
 
     const status = checkStatus(target, REPO_ROOT);
     const nonUpToDate = status.entries.filter(

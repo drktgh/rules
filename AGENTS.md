@@ -12,6 +12,7 @@ Read and follow these rules before making any change or running VCS commands:
 - [CI & Governance](rules/core/ci.md) — SHA-pinned actions, least-privilege permissions, 7-day artifact retention, never weaken checks or bypass hooks.
 - [GitHub Governance](rules/core/github.md) — Standardized community Markdown/`.github/` files, squash-only PRs, `protect-main` & `protect-semver-tags` rulesets, `release-please` releases, and `rules github apply`.
 - [Agent Behavior](rules/core/agents.md) — Read first, minimal diffs, verify before done, automated hooks (`.agents/hooks.json`), and external contributor AI attribution.
+- [Repository Roles & Slop Policy](rules/core/roles.md) — GitHub-native roles, `Assisted-by:` AI attribution, and tiered PR slop checks.
 - [TypeScript Rules](rules/typescript/rules.md) — Applies to `cli/` and `agents/`: Bun-first, strict types, no `any`, no `!`, no `console.log`.
 
 Progressive-disclosure skills are available under `.agents/skills/`.
@@ -20,7 +21,7 @@ Progressive-disclosure skills are available under `.agents/skills/`.
 
 - Enable local hooks (`git config core.hooksPath .githooks`) and verify `ast-grep scan --error` before opening a PR.
 - Fork contributors without `but` installed may use standard `git` locally on their fork, provided branch names (`<type>/<slug>`) and Conventional Commits match repository standards.
-- Non-owner contributors (and agents on their behalf) MUST disclose AI assistance via `Co-authored-by:` or `Assisted-by:` commit trailers and the PR template checklist.
+- Non-owner contributors (and agents on their behalf) MUST disclose AI assistance via `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.
 
 ## Verification Commands
 

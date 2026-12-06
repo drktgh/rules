@@ -57,6 +57,21 @@ export const STANDARD_LABELS: readonly LabelSpec[] = [
     color: "0366d6",
     description: "Dependency updates",
   },
+  {
+    name: "needs-triage",
+    color: "fbca04",
+    description: "Needs maintainer triage or review",
+  },
+  {
+    name: "slop-review",
+    color: "f97316",
+    description: "Flagged by automated PR quality/slop heuristics",
+  },
+  {
+    name: "slop-override",
+    color: "0e8a16",
+    description: "Maintainer override for slop detector gate",
+  },
 ];
 
 export const DEFAULT_REQUIRED_CHECKS: readonly string[] = [

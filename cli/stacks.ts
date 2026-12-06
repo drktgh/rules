@@ -184,6 +184,12 @@ export const STACKS: Record<StackId, StackDefinition> = {
         title: "Agent Behavior",
         summary: "Read first, minimal diffs, verify before done, external contributor AI attribution.",
       },
+      {
+        source: "rules/core/roles.md",
+        target: ".rules/core/roles.md",
+        title: "Repository Roles & Slop Policy",
+        summary: "GitHub-native roles, Assisted-by AI attribution, and tiered PR slop checks.",
+      },
     ],
     ruleDirs: ["core/git-butler-skill"],
     skillDirs: ["commit-craft", "github-governance"],

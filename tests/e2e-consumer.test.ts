@@ -213,6 +213,19 @@ describe("E2E real git hooks and fork-contributor guardrails", () => {
     );
     expect(tooLong.status).not.toBe(0);
 
+    const aiCoauthorRejected = runCmd(
+      "git",
+      [
+        "commit",
+        "-m",
+        "feat(app): add clean files",
+        "-m",
+        "Co-authored-by: Claude <noreply@anthropic.com>",
+      ],
+      target,
+    );
+    expect(aiCoauthorRejected.status).not.toBe(0);
+
     const validCommit = runCmd(
       "git",
       [
@@ -224,7 +237,7 @@ describe("E2E real git hooks and fork-contributor guardrails", () => {
           "Provide clean TypeScript, Go, and Rust files matching project rules.",
           "",
           "Reference: https://example.com/very/long/url/that/exceeds/seventy/two/chars",
-          "Co-authored-by: Claude <noreply@anthropic.com>",
+          "Assisted-by: Claude Code (Claude)",
         ].join("\n"),
       ],
       target,

@@ -2,6 +2,7 @@
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { applyGitHubGovernance } from "./github.ts";
+import { formatSlopMarkdown, runLocalSlopCheck } from "./slop.ts";
 import {
   AGENT_ORDER,
   type AgentTarget,
@@ -37,6 +38,7 @@ Usage:
   rules sync [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--force] [--dry-run]
   rules status [--target <dir>]
   rules github apply [--repo <owner/name>] [--checks <csv>] [--dry-run]
+  rules slop check [--base <ref>] [--pr-body <file>] [--author <login>] [--author-association <ROLE>] [--labels <csv>] [--json] [--markdown]
   rules --help
 
 Commands:
@@ -45,6 +47,7 @@ Commands:
   sync          Re-sync a target repo using its existing .rules.json manifest
   status        Check whether managed files in target match drktgh/rules
   github apply  Apply standard GitHub settings, security, labels, and rulesets via gh
+  slop check    Run deterministic PR quality and slop heuristics against a base ref
 
 Options:
   --stacks <csv>          Comma-separated stacks (e.g. ts,effect or go,rust)
@@ -52,8 +55,16 @@ Options:
   --ts-linter <linter>    TypeScript linter & formatter: oxlint (default) or biome
   --agents <csv>          Agent adapters: antigravity,claude,codex,opencode,pi, all, or none
   --no-agents             Skip syncing agent hooks, skills, and adapter configs
-  --repo <slug>           GitHub repository (<owner/name>) for "github apply"
-  --checks <csv>          Required status check names for "protect-main" ruleset
+  --repo <slug>                   GitHub repository (<owner/name>) for "github apply"
+  --checks <csv>                  Required status check names for "protect-main" ruleset
+  --base <ref>                    Base git ref for "slop check" (default: origin/main)
+  --pr-body <file>                Path to PR description markdown for "slop check"
+  --pr-title <title>              PR title for "slop check"
+  --author <login>                PR author login for "slop check"
+  --author-association <ROLE>     GitHub author_association (OWNER, MEMBER, CONTRIBUTOR, etc.)
+  --labels <csv>                  Comma-separated PR labels for "slop check"
+  --json                          Output JSON for "slop check"
+  --markdown                      Output Markdown summary for "slop check"
   --no-hooks              Skip syncing .githooks/ and configuring core.hooksPath
   --no-ci                 Skip syncing .github/workflows/{rules-governance,release}.yml
   --no-github             Skip syncing community files (CONTRIBUTING, SECURITY, .github/*)
@@ -72,6 +83,14 @@ interface ParsedArgs {
   readonly agents?: readonly AgentTarget[];
   readonly repo?: string;
   readonly checksCsv?: string;
+  readonly baseRef: string;
+  readonly prBodyPath?: string;
+  readonly prTitle?: string;
+  readonly author?: string;
+  readonly authorAssociation?: string;
+  readonly labelsCsv?: string;
+  readonly json: boolean;
+  readonly markdown: boolean;
   readonly targetDir: string;
   readonly hooks: boolean;
   readonly ci: boolean;
@@ -91,6 +110,14 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let agents: readonly AgentTarget[] | undefined;
   let repo: string | undefined;
   let checksCsv: string | undefined;
+  let baseRef = "origin/main";
+  let prBodyPath: string | undefined;
+  let prTitle: string | undefined;
+  let author: string | undefined;
+  let authorAssociation: string | undefined;
+  let labelsCsv: string | undefined;
+  let json = false;
+  let markdown = false;
   let targetDir = process.cwd();
   let hooks = true;
   let ci = true;
@@ -143,6 +170,14 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       dryRun = true;
       continue;
     }
+    if (arg === "--json") {
+      json = true;
+      continue;
+    }
+    if (arg === "--markdown") {
+      markdown = true;
+      continue;
+    }
     if (arg === "--stacks") {
       const next = argv[i + 1];
       if (next === undefined) {
@@ -188,6 +223,60 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       i += 1;
       continue;
     }
+    if (arg === "--base") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --base");
+      }
+      baseRef = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--pr-body") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --pr-body");
+      }
+      prBodyPath = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--pr-title") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --pr-title");
+      }
+      prTitle = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--author") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --author");
+      }
+      author = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--author-association") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --author-association");
+      }
+      authorAssociation = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--labels") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --labels");
+      }
+      labelsCsv = next;
+      i += 1;
+      continue;
+    }
     if (arg === "--target") {
       const next = argv[i + 1];
       if (next === undefined) {
@@ -201,7 +290,11 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       command = arg;
       continue;
     }
-    if (!arg.startsWith("-") && command === "github" && subcommand === undefined) {
+    if (
+      !arg.startsWith("-") &&
+      (command === "github" || command === "slop") &&
+      subcommand === undefined
+    ) {
       subcommand = arg;
       continue;
     }
@@ -210,6 +303,9 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
 
   return {
     command,
+    baseRef,
+    json,
+    markdown,
     targetDir,
     hooks,
     ci,
@@ -225,6 +321,11 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     ...(agents !== undefined ? { agents } : {}),
     ...(repo !== undefined ? { repo } : {}),
     ...(checksCsv !== undefined ? { checksCsv } : {}),
+    ...(prBodyPath !== undefined ? { prBodyPath } : {}),
+    ...(prTitle !== undefined ? { prTitle } : {}),
+    ...(author !== undefined ? { author } : {}),
+    ...(authorAssociation !== undefined ? { authorAssociation } : {}),
+    ...(labelsCsv !== undefined ? { labelsCsv } : {}),
   };
 }
 
@@ -392,6 +493,45 @@ async function main(): Promise<number> {
         writeOut(`  ${step.status.padEnd(8)} ${step.description}`);
       }
       return 0;
+    }
+    case "slop": {
+      if (args.subcommand !== "check") {
+        writeErr(
+          `Unknown slop subcommand: ${args.subcommand ?? "(missing)"}. Expected "check".`,
+        );
+        return 1;
+      }
+      const labels =
+        args.labelsCsv !== undefined
+          ? args.labelsCsv
+              .split(",")
+              .map((s) => s.trim())
+              .filter((s) => s.length > 0)
+          : [];
+      const report = runLocalSlopCheck({
+        cwd: args.targetDir,
+        baseRef: args.baseRef,
+        labels,
+        ...(args.prTitle !== undefined ? { prTitle: args.prTitle } : {}),
+        ...(args.prBodyPath !== undefined ? { prBodyPath: args.prBodyPath } : {}),
+        ...(args.author !== undefined ? { author: args.author } : {}),
+        ...(args.authorAssociation !== undefined
+          ? { authorAssociation: args.authorAssociation }
+          : {}),
+      });
+      if (args.json) {
+        writeOut(JSON.stringify(report, null, 2));
+      } else if (args.markdown) {
+        process.stdout.write(formatSlopMarkdown(report));
+      } else {
+        writeOut(
+          `Slop check: role=${report.role} score=${report.score} verdict=${report.verdict}`,
+        );
+        for (const f of report.findings) {
+          writeOut(`  +${f.weight} ${f.id}: ${f.summary}`);
+        }
+      }
+      return report.shouldFail ? 1 : 0;
     }
     case "status": {
       const status = checkStatus(args.targetDir, repoRoot);

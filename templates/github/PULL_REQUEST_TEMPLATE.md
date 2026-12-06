@@ -17,4 +17,4 @@
 <!-- Required if you are not a repository owner and used an AI assistant. -->
 
 - [ ] N/A (repository owner or no AI assistance used)
-- [ ] Disclosed AI tool/model in `Co-authored-by:` / `Assisted-by:` commit trailers (Tool/Model: `...`)
+- [ ] Disclosed AI tool/model in `Assisted-by:` commit trailer (Tool/Model: `...`; never `Co-authored-by:` for AI tools)

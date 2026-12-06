@@ -314,7 +314,7 @@ describe("Executable commit-msg examples", () => {
       .map((s) => s.trim())
       .filter((s) => s.startsWith("# Fails hook:"));
 
-    expect(badCases.length).toBe(3);
+    expect(badCases.length).toBe(4);
     for (let i = 0; i < badCases.length; i += 1) {
       const msgCase = badCases[i];
       if (msgCase === undefined) {
