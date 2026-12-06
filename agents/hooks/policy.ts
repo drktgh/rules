@@ -501,36 +501,46 @@ function hasCommitShortNFlag(args: readonly string[]): boolean {
   return false;
 }
 
+const NEW_BRANCH_VALUE_FLAGS = new Set<string>([
+  "-A",
+  "--above",
+  "-B",
+  "--below",
+  "-a",
+  "--anchor",
+  "--ref",
+]);
+
+function validateNewBranchArgs(branchArgs: readonly string[]): PolicyDecision {
+  if (branchArgs.some((a) => a === "-h" || a === "--help")) {
+    return { allow: true };
+  }
+  for (let i = 0; i < branchArgs.length; i += 1) {
+    const tok = branchArgs[i];
+    if (tok === undefined) {
+      continue;
+    }
+    if (NEW_BRANCH_VALUE_FLAGS.has(tok)) {
+      i += 1;
+      continue;
+    }
+    if (tok.startsWith("-")) {
+      continue;
+    }
+    return validateBranchName(tok);
+  }
+  return { allow: true };
+}
+
 function evaluateButCommand(args: readonly string[]): PolicyDecision {
   const cleanArgs = stripRedirectionTokens(args);
   const { subcommand, rest } = extractButSubcommand(cleanArgs);
 
-  if (subcommand === "branch" && rest[0] === "new") {
-    const branchArgs = rest.slice(1);
-    if (branchArgs.some((a) => a === "-h" || a === "--help")) {
-      return { allow: true };
-    }
-    for (let i = 0; i < branchArgs.length; i += 1) {
-      const tok = branchArgs[i];
-      if (tok === undefined) {
-        continue;
-      }
-      if (
-        tok === "-A" ||
-        tok === "--above" ||
-        tok === "-B" ||
-        tok === "--below" ||
-        tok === "-a" ||
-        tok === "--anchor"
-      ) {
-        i += 1;
-        continue;
-      }
-      if (tok.startsWith("-")) {
-        continue;
-      }
-      return validateBranchName(tok);
-    }
+  if (
+    (subcommand === "branch" || subcommand === "worktree") &&
+    rest[0] === "new"
+  ) {
+    return validateNewBranchArgs(rest.slice(1));
   }
 
   if (subcommand === "commit") {
@@ -605,6 +615,22 @@ function evaluateButCommand(args: readonly string[]): PolicyDecision {
   }
 
   return { allow: true };
+}
+
+function isReadOnlyGitWorktree(rest: readonly string[]): boolean {
+  if (rest.some((a) => a === "-h" || a === "--help")) {
+    return true;
+  }
+  for (const tok of rest) {
+    if (tok === "--") {
+      return false;
+    }
+    if (tok.startsWith("-")) {
+      continue;
+    }
+    return tok === "list";
+  }
+  return false;
 }
 
 function isReadOnlyGitBranch(rest: readonly string[]): boolean {
@@ -738,6 +764,13 @@ function evaluateCommandInternal(
             allow: false,
             reason:
               'Mutating "git branch" is blocked because GitButler ("but") is active. Use "but branch new <type>/<slug>" instead.',
+          };
+        }
+        if (subcommand === "worktree" && !isReadOnlyGitWorktree(rest)) {
+          return {
+            allow: false,
+            reason:
+              'Mutating "git worktree" is blocked because GitButler ("but") is active. Use "but worktree new <type>/<slug>" or "but worktree remove <name>" instead.',
           };
         }
       }

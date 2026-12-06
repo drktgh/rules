@@ -82,6 +82,9 @@ describe("evaluateCommand", () => {
       "git reset --hard",
       "git stash",
       "git branch feat/x",
+      "git worktree add ../wt feat/foo",
+      "git worktree remove ../wt",
+      "git worktree prune",
       "bun test && git commit -m 'feat: chained'",
     ]) {
       expect(evaluateCommand(cmd, { hasBut: true }).allow).toBe(false);
@@ -95,6 +98,8 @@ describe("evaluateCommand", () => {
       "git blame cli/index.ts",
       "git rev-parse --show-toplevel",
       "git branch -a",
+      "git worktree list",
+      "git worktree list --porcelain",
       "git config core.hooksPath .githooks",
       "but commit -m 'feat: handle && inside quotes'",
     ]) {
@@ -105,6 +110,10 @@ describe("evaluateCommand", () => {
   test("allows fork git writes when but is absent, but still blocks --no-hooks", () => {
     expect(
       evaluateCommand('git commit -m "feat: ok"', { hasBut: false }).allow,
+    ).toBe(true);
+    expect(
+      evaluateCommand("git worktree add ../wt feat/foo", { hasBut: false })
+        .allow,
     ).toBe(true);
     expect(
       evaluateCommand('git commit --no-verify -m "feat: bad"', {
@@ -124,6 +133,22 @@ describe("evaluateCommand", () => {
     ).toBe(true);
     expect(
       evaluateCommand("but branch new Feature_Bad", { hasBut: true }).allow,
+    ).toBe(false);
+    expect(
+      evaluateCommand("but worktree new feat/agent-two", { hasBut: true })
+        .allow,
+    ).toBe(true);
+    expect(
+      evaluateCommand("but worktree new -A origin/main feat/agent-two", {
+        hasBut: true,
+      }).allow,
+    ).toBe(true);
+    expect(
+      evaluateCommand("but worktree new bad_branch", { hasBut: true }).allow,
+    ).toBe(false);
+    expect(
+      evaluateCommand("but worktree new -A origin/main WIP", { hasBut: true })
+        .allow,
     ).toBe(false);
     expect(
       evaluateCommand('but commit -b feat/good -m "feat(cli): add guard"', {
