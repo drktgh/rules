@@ -1,0 +1,98 @@
+name: Reusable TypeScript CI
+
+on:
+  workflow_call:
+    inputs:
+      bun_version:
+        description: Bun version to install
+        required: false
+        type: string
+        default: latest
+      ts_linter:
+        description: TypeScript linter and formatter (oxlint or biome)
+        required: false
+        type: string
+        default: oxlint
+      run_typecheck:
+        description: Whether to run tsc --noEmit when tsconfig.json exists
+        required: false
+        type: boolean
+        default: true
+      test_command:
+        description: Test command to run
+        required: false
+        type: string
+        default: bun test
+      working_directory:
+        description: Working directory containing package.json
+        required: false
+        type: string
+        default: .
+
+permissions:
+  contents: read
+
+jobs:
+  ts:
+    name: TypeScript Check and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ${{ inputs.working_directory }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - name: Install dependencies
+        run: |
+          if [ -f "package.json" ]; then
+            if [ -f "bun.lock" ] || [ -f "bun.lockb" ]; then
+              bun install --frozen-lockfile
+            else
+              bun install
+            fi
+          fi
+
+      - name: Run linter and formatter check
+        env:
+          TS_LINTER: ${{ inputs.ts_linter }}
+        run: |
+          case "$TS_LINTER" in
+            oxlint)
+              if ! command -v oxlint >/dev/null 2>&1 || ! command -v oxfmt >/dev/null 2>&1; then
+                bun add -g oxlint oxlint-tsgolint oxfmt
+              fi
+              oxlint
+              oxfmt --check
+              ;;
+            biome)
+              if ! command -v biome >/dev/null 2>&1; then
+                bun add -g @biomejs/biome@1.9.4
+              fi
+              biome check .
+              ;;
+            *)
+              echo "error: unsupported ts_linter '$TS_LINTER' (expected 'oxlint' or 'biome')" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Run TypeScript typecheck
+        if: inputs.run_typecheck
+        run: |
+          if [ -f "tsconfig.json" ]; then
+            bunx tsc --noEmit
+          fi
+
+      - name: Run tests
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: sh -c "$TEST_COMMAND"
