@@ -58,6 +58,7 @@ Apply all GitHub settings, security controls, labels, and rulesets in one idempo
 
 ```sh
 bun run rules github apply --repo owner/name
+bun run rules doctor --github --repo owner/name
 ```
 
 ## Examples

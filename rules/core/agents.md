@@ -20,6 +20,7 @@ Repositories with agent enforcement enabled run shared lifecycle hooks (`.rules/
   - Blocks `--no-hooks` and `--no-verify` on both `but` and `git`.
   - Validates `but branch new <type>/<slug>` / `but commit -b <type>/<slug>` branch names and `but commit -m` Conventional Commit subjects.
   - Blocks accessing sensitive secret files (`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa`, `id_ed25519`), while allowing `.env.example`, `.env.sample`, and `.env.template`.
+  - Scans `write_file`/`edit_file` payloads (and `.githooks/pre-commit` staged diffs) for leaked credentials or private key headers; annotate intentional test fixtures with `rules:allow-secret`.
   - Blocks catastrophic shell commands (`rm -rf /`, `rm -rf ~`, `curl|sh`, `wget|sh`, force-pushing `main`/`master`).
 - **`PostToolUse`**: Scans edited files with `ast-grep scan --error` immediately after edits.
 - **`Stop`**: Runs a final `ast-grep scan --error` gate before completing a turn (with a single-continuation loop guard).
