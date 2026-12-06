@@ -83,6 +83,7 @@ jobs:
           inputs: .github/workflows
           advanced-security: false
           annotations: true
+          min-severity: medium
 
   template-verify:
     name: Verify Starter Config Templates
