@@ -467,4 +467,37 @@ describe("syncTarget and checkStatus", () => {
     expect(forcedYaml).not.toContain("ts_linter: biome");
     expect(forcedYaml).not.toContain("reusable-go.yml@main");
   });
+
+  test("sync --force without --templates preserves existing starter templates", () => {
+    const target = createTempDir();
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["core"],
+      hooks: false,
+      ci: true,
+      github: false,
+      templates: true,
+      force: false,
+      dryRun: false,
+    });
+
+    const readmePath = path.join(target, "README.md");
+    fs.writeFileSync(readmePath, "# Custom Consumer App\n", "utf8");
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["core"],
+      hooks: false,
+      ci: true,
+      github: false,
+      templates: true,
+      force: true,
+      forceTemplates: false,
+      dryRun: false,
+    });
+
+    expect(fs.readFileSync(readmePath, "utf8")).toBe("# Custom Consumer App\n");
+  });
 });

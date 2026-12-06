@@ -42,6 +42,7 @@ export interface SyncOptions {
   readonly github: boolean;
   readonly templates: boolean;
   readonly force: boolean;
+  readonly forceTemplates?: boolean;
   readonly dryRun: boolean;
 }
 
@@ -228,7 +229,7 @@ function buildAgentsManagedBlock(
     "",
     "- Enable local hooks (`git config core.hooksPath .githooks`) and verify `ast-grep scan --error` before opening a PR.",
     "- Fork contributors without `but` installed may use standard `git` locally, provided branch names (`<type>/<slug>`) and Conventional Commits match repository standards.",
-    "- Non-owner contributors (and agents on their behalf) MUST disclose AI assistance via `Generated-by:` or `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.",
+    "- Non-owner, non-maintainer contributors (and agents on their behalf) MUST disclose AI assistance via `Generated-by:` or `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.",
     MANAGED_END,
   );
   return lines.join("\n");
@@ -362,73 +363,6 @@ export function buildDependabotConfig(stacks: readonly StackId[]): string {
   return `${lines.join("\n")}\n`;
 }
 
-/**
- * Generates a customizable starter `.github/workflows/ci.yml` calling matching
- * reusable language workflows (`reusable-ts.yml`, `reusable-go.yml`,
- * `reusable-rust.yml`) for the selected stacks, or `undefined` when only `core`
- * is active.
- */
-export function buildStarterCiWorkflow(
-  stacks: readonly StackId[],
-  tsLinter?: TsLinter,
-): string | undefined {
-  const hasTs = stacks.includes("ts") || stacks.includes("effect");
-  const hasGo = stacks.includes("go");
-  const hasRust = stacks.includes("rust");
-
-  if (!hasTs && !hasGo && !hasRust) {
-    return undefined;
-  }
-
-  const lines: string[] = [
-    "name: CI",
-    "",
-    "on:",
-    "  pull_request:",
-    "  push:",
-    "    branches:",
-    "      - main",
-    "",
-    "permissions:",
-    "  contents: read",
-    "",
-    "concurrency:",
-    "  group: ${{ github.workflow }}-${{ github.ref }}",
-    "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
-    "",
-    "jobs:",
-  ];
-
-  if (hasTs) {
-    lines.push(
-      "  ts:",
-      "    uses: drktgh/rules/.github/workflows/reusable-ts.yml@main",
-    );
-    if (tsLinter === "biome") {
-      lines.push(
-        "    with:",
-        "      ts_linter: biome",
-      );
-    }
-  }
-
-  if (hasGo) {
-    lines.push(
-      "  go:",
-      "    uses: drktgh/rules/.github/workflows/reusable-go.yml@main",
-    );
-  }
-
-  if (hasRust) {
-    lines.push(
-      "  rust:",
-      "    uses: drktgh/rules/.github/workflows/reusable-rust.yml@main",
-    );
-  }
-
-  return `${lines.join("\n")}\n`;
-}
-
 function writeTextFile(
   targetDir: string,
   relPath: string,
@@ -487,8 +421,12 @@ function writeTextFile(
 }
 
 function removeEmptyParentDirs(startDir: string, stopDir: string): void {
-  let current = startDir;
-  while (current !== stopDir && current.startsWith(stopDir + path.sep)) {
+  const normalizedStop = path.resolve(stopDir);
+  let current = path.resolve(startDir);
+  while (
+    current !== normalizedStop &&
+    current.startsWith(`${normalizedStop}${path.sep}`)
+  ) {
     if (!fs.existsSync(current)) {
       break;
     }
@@ -634,7 +572,7 @@ export function syncTarget(options: SyncOptions): SyncResult {
           writeTextFile(options.targetDir, tpl.target, content, {
             dryRun: options.dryRun,
             sourceRelPath: tpl.source,
-            skipIfExists: !options.force,
+            skipIfExists: !(options.forceTemplates ?? options.force),
           }),
         );
       }

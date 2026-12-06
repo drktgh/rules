@@ -65,6 +65,12 @@ const CHECK_WEAKENING_PATTERNS: readonly {
   { label: "biome-ignore", pattern: /biome-ignore/ },
   { label: "#[allow(...)]", pattern: /#\[allow\(/ },
   { label: "//nolint", pattern: /\/\/\s*nolint\b/ },
+];
+
+const TEST_SKIP_ONLY_PATTERNS: readonly {
+  readonly label: string;
+  readonly pattern: RegExp;
+}[] = [
   { label: "test.skip", pattern: /\b(?:test|it|describe)\.skip\(/ },
   { label: ".only(", pattern: /\b(?:test|it|describe)\.only\(/ },
 ];
@@ -127,16 +133,20 @@ function isTestFilePath(filePath: string): boolean {
   );
 }
 
-function isCheckWeakeningExempt(filePath: string): boolean {
+function isDocOrSlopFixturePath(filePath: string): boolean {
   const normalized = filePath.replace(/\\/g, "/");
   return (
-    isTestFilePath(normalized) ||
     normalized.startsWith("rules/") ||
     normalized.startsWith(".rules/") ||
     normalized.startsWith("ast-grep/tests/") ||
     normalized === "cli/slop.ts" ||
     normalized === "cli/slop.test.ts"
   );
+}
+
+function isCheckWeakeningExempt(filePath: string): boolean {
+  const normalized = filePath.replace(/\\/g, "/");
+  return isTestFilePath(normalized) || isDocOrSlopFixturePath(normalized);
 }
 
 function parseUnifiedDiffByFile(diff: string): readonly FileDiffAdditions[] {
@@ -207,11 +217,19 @@ export function analyzePrSlop(input: SlopInput): SlopReport {
   // 2. Check-weakening suppressions or skipped tests (+3)
   const weakeningHits: string[] = [];
   for (const section of fileDiffs) {
-    if (isCheckWeakeningExempt(section.filePath)) {
+    if (isDocOrSlopFixturePath(section.filePath)) {
       continue;
     }
+    const skipSuppressions = isCheckWeakeningExempt(section.filePath);
     for (const line of section.addedLines) {
-      for (const spec of CHECK_WEAKENING_PATTERNS) {
+      if (!skipSuppressions) {
+        for (const spec of CHECK_WEAKENING_PATTERNS) {
+          if (spec.pattern.test(line)) {
+            weakeningHits.push(`${section.filePath}: ${spec.label}`);
+          }
+        }
+      }
+      for (const spec of TEST_SKIP_ONLY_PATTERNS) {
         if (spec.pattern.test(line)) {
           weakeningHits.push(`${section.filePath}: ${spec.label}`);
         }
@@ -449,9 +467,15 @@ export interface LocalSlopCheckOptions {
 }
 
 function runGitRead(cwd: string, args: readonly string[]): string {
-  const res = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const res = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 32 * 1024 * 1024,
+  });
   if (res.status !== 0) {
-    const detail = (res.stderr ?? "").trim() || `exit ${res.status}`;
+    const stderrText = (res.stderr ?? "").trim();
+    const errText = res.error !== undefined ? res.error.message : "";
+    const detail = stderrText || errText || `exit ${res.status}`;
     throw new Error(`git ${args.join(" ")} failed: ${detail}`);
   }
   return res.stdout ?? "";
@@ -462,23 +486,27 @@ function runGitRead(cwd: string, args: readonly string[]): string {
  * and runs `analyzePrSlop`.
  */
 export function runLocalSlopCheck(options: LocalSlopCheckOptions): SlopReport {
-  const range = `${options.baseRef}...HEAD`;
-  const diff = runGitRead(options.cwd, ["diff", range]);
-  const namesRaw = runGitRead(options.cwd, ["diff", "--name-only", range]);
+  const diffRange = `${options.baseRef}...HEAD`;
+  const logRange = `${options.baseRef}..HEAD`;
+  const diff = runGitRead(options.cwd, ["diff", diffRange]);
+  const namesRaw = runGitRead(options.cwd, ["diff", "--name-only", diffRange]);
   const changedFiles = namesRaw
     .split("\n")
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
-  const logRaw = runGitRead(options.cwd, ["log", "--format=%B", "-z", range]);
+  const logRaw = runGitRead(options.cwd, ["log", "--format=%B", "-z", logRange]);
   const commitMessages = logRaw
     .split("\0")
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
 
-  const prBody =
-    options.prBodyPath !== undefined && fs.existsSync(options.prBodyPath)
-      ? fs.readFileSync(options.prBodyPath, "utf8")
-      : "";
+  let prBody = "";
+  if (options.prBodyPath !== undefined) {
+    if (!fs.existsSync(options.prBodyPath)) {
+      throw new Error(`PR body file not found: ${options.prBodyPath}`);
+    }
+    prBody = fs.readFileSync(options.prBodyPath, "utf8");
+  }
 
   return analyzePrSlop({
     author: options.author ?? "local-user",

@@ -129,6 +129,12 @@ export function syncDogfoodFiles(repoRoot: string): readonly string[] {
         fs.chmodSync(absDst, mapping.mode);
       }
       updated.push(mapping.target);
+    } else if (
+      mapping.mode !== undefined &&
+      (fs.statSync(absDst).mode & 0o777) !== mapping.mode
+    ) {
+      fs.chmodSync(absDst, mapping.mode);
+      updated.push(mapping.target);
     }
   }
 

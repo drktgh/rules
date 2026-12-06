@@ -240,7 +240,7 @@ export const STACKS: Record<StackId, StackDefinition> = {
         source: "rules/effect-ts/rules.md",
         target: ".rules/effect-ts/rules.md",
         title: "Effect-TS Rules",
-        summary: "`Effect.gen`, `Schema.TaggedError`, `Context.Service`/`Layer`, `effect.solutions`.",
+        summary: "`Effect.gen`, `Schema.TaggedError`, `Context.Tag`/`Layer`, `effect.solutions`.",
       },
     ],
     astGrepDir: "effect-ts",

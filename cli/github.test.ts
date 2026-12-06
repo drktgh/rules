@@ -79,6 +79,11 @@ describe("applyGitHubGovernance", () => {
 
     expect(result.steps.every((s) => s.status === "applied")).toBe(true);
 
+    const patchCall = calls.find(
+      (c) => c.args[2] === "PATCH" && c.args[3] === "repos/drktgh/rules",
+    );
+    expect(patchCall?.stdin).toContain('"squash_merge_commit_message":"COMMIT_MESSAGES"');
+
     const rulesetCalls = calls.filter(
       (c) =>
         c.args[0] === "api" &&
@@ -90,6 +95,30 @@ describe("applyGitHubGovernance", () => {
     expect(rulesetCalls[0]?.args[3]).toBe("repos/drktgh/rules/rulesets/42");
     expect(rulesetCalls[1]?.args[2]).toBe("POST");
     expect(rulesetCalls[1]?.args[3]).toBe("repos/drktgh/rules/rulesets");
+  });
+
+  test("skips private-vulnerability-reporting gracefully on HTTP 422 for private repos", () => {
+    const runner: CommandRunner = (args) => {
+      if (args[2] === "PUT" && args[3]?.endsWith("/private-vulnerability-reporting")) {
+        return {
+          status: 1,
+          stdout: "",
+          stderr: "gh: Private vulnerability reporting is not supported (HTTP 422)",
+        };
+      }
+      if (args[0] === "api" && args[1] === "repos/drktgh/private-app/rulesets") {
+        return { status: 0, stdout: "[]", stderr: "" };
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    };
+
+    const result = applyGitHubGovernance({
+      repo: "drktgh/private-app",
+      dryRun: false,
+      runner,
+    });
+    expect(result.steps.find((s) => s.status === "skipped")).toBeDefined();
+    expect(result.steps.some((s) => s.description.includes("protect-main"))).toBe(true);
   });
 });
 
@@ -105,7 +134,7 @@ describe("auditGitHubGovernance", () => {
             allow_merge_commit: false,
             allow_rebase_merge: false,
             squash_merge_commit_title: "PR_TITLE",
-            squash_merge_commit_message: "PR_BODY",
+            squash_merge_commit_message: "COMMIT_MESSAGES",
             delete_branch_on_merge: true,
             allow_auto_merge: true,
             has_wiki: false,
@@ -208,5 +237,46 @@ describe("auditGitHubGovernance", () => {
         (c.remediation ?? "").includes("rules github apply --repo drktgh/rules"),
       ),
     ).toBe(true);
+  });
+
+  test("handles non-JSON gh stdout gracefully as single check failure", () => {
+    const runner: CommandRunner = (args) => {
+      const joined = args.join(" ");
+      if (joined === "api repos/drktgh/rules") {
+        return { status: 0, stdout: "not json", stderr: "" };
+      }
+      if (joined === "api repos/drktgh/rules/actions/permissions/workflow") {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            default_workflow_permissions: "read",
+            can_approve_pull_request_reviews: true,
+          }),
+          stderr: "",
+        };
+      }
+      if (joined === "api repos/drktgh/rules/vulnerability-alerts") {
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      if (joined.startsWith("label list ")) {
+        return {
+          status: 0,
+          stdout: JSON.stringify(STANDARD_LABELS.map((l) => ({ name: l.name }))),
+          stderr: "",
+        };
+      }
+      return {
+        status: 0,
+        stdout: JSON.stringify([
+          { id: 1, name: "protect-main", enforcement: "active" },
+          { id: 2, name: "protect-semver-tags", enforcement: "active" },
+        ]),
+        stderr: "",
+      };
+    };
+
+    const audit = auditGitHubGovernance({ repo: "drktgh/rules", runner });
+    expect(audit.checks.find((c) => c.id === "github/repo-settings")?.status).toBe("fail");
+    expect(audit.checks.find((c) => c.id === "github/labels")?.status).toBe("pass");
   });
 });
