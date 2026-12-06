@@ -31,6 +31,15 @@ Do **not** use raw `git` commands that mutate branches, index, commits, or remot
 
 If a repository is not yet initialized with GitButler, initialize it with `but init` (or use `but` once initialized).
 
+## Bootstrap Exception (Empty Remote)
+
+`but push` inherits its push remote from the configured Target Branch (for example `origin/main`, inspectable via `but config target` and `but config push-remote`).
+
+On a brand-new repository whose remote has no `main` branch yet, `but push` cannot resolve a target/push remote until the initial branch exists upstream:
+
+1. Perform the one-time initial push (`gh repo create ... --push` or `git push -u origin main`) so `origin/main` exists.
+2. From that point onward, use `but` exclusively (`but branch`, `but commit`, `but push`, `but pr`, `but merge`) for all mutations.
+
 ## Banned Hook-Bypass Flags
 
 Never bypass `pre-commit` or `commit-msg` hooks:
