@@ -93,7 +93,7 @@ EOF
     esac
     if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
       if printf '%s\n' "$line" | grep -Eiq "$AI_COAUTHOR_PATTERN"; then
-        echo "error: do not use Co-authored-by for AI tools (it adds bots to GitHub Contributors); use 'Assisted-by: <Tool (Model)>' instead" >&2
+        echo "error: do not use Co-authored-by for AI tools (it adds bots to GitHub Contributors); use 'Generated-by:' or 'Assisted-by:' instead" >&2
         return 1
       fi
       continue

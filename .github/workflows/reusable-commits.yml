@@ -107,7 +107,7 @@ jobs:
               esac
               if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
                 if printf '%s\n' "$line" | grep -Eiq "$AI_COAUTHOR_PATTERN"; then
-                  echo "error: commit $sha uses Co-authored-by for an AI tool; use 'Assisted-by: <Tool (Model)>' instead" >&2
+                  echo "error: commit $sha uses Co-authored-by for an AI tool; use 'Generated-by:' or 'Assisted-by:' instead" >&2
                   msg_failed=1
                   break
                 fi

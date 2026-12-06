@@ -51,13 +51,17 @@ Use standard trailers at the end of the commit message after a blank line:
 
 ### AI Attribution (External Contributors)
 
-Contributors who are **not** repository owners (`contributor` role) MUST acknowledge AI coding assistants using `Assisted-by:` (optional for `owner`/`maintainer`). **Never** use `Co-authored-by:` for AI tools—reserve `Co-authored-by:` for human co-authors so AI accounts are not added to GitHub's Contributors list:
+Keep the accountable human as Git `Author:` and reserve `Co-authored-by:` strictly for human co-authors (GitHub adds both `Author:` and `Co-authored-by:` emails to the repository's **Contributors** sidebar).
+
+For AI coding tools, contributors who are **not** repository owners (`contributor` role) MUST disclose AI involvement honestly using one of two trailers (optional for `owner`/`maintainer`):
+
+- **`Generated-by: <Harness (Model)>`** — when the AI agent authored virtually the entire change and the human prompted/reviewed it:
 
 ```text
-Assisted-by: Antigravity (Gemini)
+Generated-by: Antigravity (Gemini)
 ```
 
-or:
+- **`Assisted-by: <Harness (Model)>`** — when the human drove/wrote the change with AI assistance:
 
 ```text
 Assisted-by: Claude Code (Claude)

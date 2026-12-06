@@ -31,4 +31,4 @@ Contributors who are **not** repository owners (and AI agents acting on their be
 
 1. Follow all repository rules in `AGENTS.md`, `CONTRIBUTING.md`, and `.rules/**/*.md`.
 2. Enable local hooks (`git config core.hooksPath .githooks`) and run `ast-grep scan --error` before opening a PR. (Fork contributors without `but` installed may use standard `git` on their fork while strictly following `<type>/<slug>` branch naming and Conventional Commits.)
-3. Disclose AI assistance in commit trailers (`Assisted-by: <Tool (Model)>` — never `Co-authored-by:` for AI tools) and in the PR template's AI Assistance Disclosure section.
+3. Disclose AI involvement honestly in commit trailers (`Generated-by: <Harness (Model)>` when agent-authored, `Assisted-by: <Harness (Model)>` when human-driven — never `Co-authored-by:` for AI tools) and in the PR template's AI Assistance Disclosure section.

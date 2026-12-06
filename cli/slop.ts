@@ -321,8 +321,8 @@ export function analyzePrSlop(input: SlopInput): SlopReport {
   const hasAiBoilerplate =
     AI_BOILERPLATE_PATTERN.test(input.prBody) ||
     input.commitMessages.some((msg) => AI_BOILERPLATE_PATTERN.test(msg));
-  const hasAssistedBy = input.commitMessages.some((msg) =>
-    /^Assisted-by:\s+\S+/im.test(msg),
+  const hasAiDisclosureTrailer = input.commitMessages.some((msg) =>
+    /^(Generated-by|Assisted-by):\s+\S+/im.test(msg),
   );
   const checkedAiDisclosure =
     /^\s*-\s*\[[xX]\]\s+Disclosed AI tool\/model/im.test(input.prBody);
@@ -330,7 +330,7 @@ export function analyzePrSlop(input: SlopInput): SlopReport {
   const hygieneEvidence: string[] = [];
   if (hasAiCoAuthor) {
     hygieneEvidence.push(
-      "Uses Co-authored-by for an AI tool (use Assisted-by instead)",
+      "Uses Co-authored-by for an AI tool (use Generated-by or Assisted-by instead)",
     );
   }
   if (hasAiBoilerplate) {
@@ -339,11 +339,11 @@ export function analyzePrSlop(input: SlopInput): SlopReport {
   if (
     role === "contributor" &&
     hasAiProseOrComments &&
-    !hasAssistedBy &&
+    !hasAiDisclosureTrailer &&
     !checkedAiDisclosure
   ) {
     hygieneEvidence.push(
-      "External PR triggered AI prose/comment tells without Assisted-by disclosure",
+      "External PR triggered AI prose/comment tells without Generated-by or Assisted-by disclosure",
     );
   }
   if (hygieneEvidence.length > 0) {

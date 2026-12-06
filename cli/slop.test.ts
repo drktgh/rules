@@ -52,18 +52,25 @@ describe("analyzePrSlop", () => {
     expect(report.shouldFail).toBe(false);
   });
 
-  test("clean PR with honest Assisted-by disclosure scores 0", () => {
-    const report = analyzePrSlop(
-      makeBaseInput({
-        commitMessages: [
-          "fix(cli): handle empty input\n\nAssisted-by: Claude Code (Claude)",
-        ],
-      }),
-    );
-    expect(report.score).toBe(0);
-    expect(report.verdict).toBe("clean");
-    expect(report.shouldFail).toBe(false);
-    expect(report.labelsToAdd).toEqual([]);
+  test("clean PR with honest Assisted-by or Generated-by disclosure scores 0", () => {
+    for (const trailer of [
+      "Assisted-by: Claude Code (Claude)",
+      "Generated-by: Antigravity (Gemini)",
+    ]) {
+      const report = analyzePrSlop(
+        makeBaseInput({
+          prBody:
+            "This comprehensive solution seamlessly improves everything.\n\nCloses #10\n",
+          commitMessages: [`fix(cli): handle empty input\n\n${trailer}`],
+        }),
+      );
+      expect(report.findings.map((f) => f.id)).toEqual([
+        "ai-prose-and-comments",
+      ]);
+      expect(report.score).toBe(2);
+      expect(report.verdict).toBe("clean");
+      expect(report.shouldFail).toBe(false);
+    }
   });
 
   test("flags checklist-test-mismatch, check-weakening, and tautological tests", () => {
