@@ -1,0 +1,118 @@
+name: Reusable PR Labeler
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-labeler:
+    name: PR Labeler
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Sync Conventional Commit and stack labels
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CURRENT_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+
+          if [ -z "${PR_NUMBER:-}" ]; then
+            echo "Not a pull_request event; skipping PR labeler."
+            exit 0
+          fi
+
+          tmp_labels="$(mktemp)"
+          tmp_files="$(mktemp)"
+          cleanup() {
+            rm -f "$tmp_labels" "$tmp_files"
+          }
+          trap cleanup EXIT
+
+          add_candidate() {
+            lbl="$1"
+            if [ -n "$lbl" ] && ! grep -qxF "$lbl" "$tmp_labels" 2>/dev/null; then
+              printf '%s\n' "$lbl" >> "$tmp_labels"
+            fi
+          }
+
+          pr_type="$(printf '%s' "$PR_TITLE" | sed -nE 's/^([a-z]+)(\([^)]*\))?!?: .*/\1/p')"
+          pr_scope="$(printf '%s' "$PR_TITLE" | sed -nE 's/^[a-z]+\(([^)]*)\)!?: .*/\1/p')"
+
+          case "$pr_type" in
+            feat|fix|docs|refactor|perf|ci|chore)
+              add_candidate "$pr_type"
+              ;;
+            build|style|test|revert)
+              add_candidate "chore"
+              ;;
+          esac
+
+          if [ "$pr_type" = "chore" ]; then
+            case "$pr_scope" in
+              deps|deps-dev) add_candidate "dependencies" ;;
+            esac
+          fi
+
+          if printf '%s' "$PR_TITLE" | grep -Eq '^[a-z]+(\([^)]+\))?!: ' || \
+             printf '%s\n' "${PR_BODY:-}" | grep -Eq '^BREAKING[ -]CHANGE:'; then
+            add_candidate "breaking"
+          fi
+
+          if gh api --paginate "repos/${GH_REPO}/pulls/${PR_NUMBER}/files" --jq '.[].filename' > "$tmp_files" 2>/dev/null; then
+            if grep -qE '^\.github/workflows/' "$tmp_files"; then
+              add_candidate "ci"
+            fi
+            if grep -qE '^(SECURITY\.md$|agents/hooks/|\.githooks/)' "$tmp_files"; then
+              add_candidate "security"
+            fi
+          fi
+
+          if [ -n "${PR_BASE_REF:-}" ] && [ -n "${DEFAULT_BRANCH:-}" ]; then
+            if [ "$PR_BASE_REF" != "$DEFAULT_BRANCH" ]; then
+              add_candidate "stack"
+            else
+              case ",${CURRENT_LABELS:-}," in
+                *,stack,*)
+                  if ! gh pr edit "$PR_NUMBER" --repo "$GH_REPO" --remove-label "stack" >/dev/null 2>&1; then
+                    echo "warning: unable to remove stack label (likely read-only fork token)" >&2
+                  fi
+                  ;;
+              esac
+            fi
+          fi
+
+          to_add=""
+          while IFS= read -r lbl || [ -n "$lbl" ]; do
+            [ -z "$lbl" ] && continue
+            case ",${CURRENT_LABELS:-}," in
+              *,"${lbl}",*) continue ;;
+            esac
+            if [ -z "$to_add" ]; then
+              to_add="$lbl"
+            else
+              to_add="${to_add},${lbl}"
+            fi
+          done < "$tmp_labels"
+
+          if [ -n "$to_add" ]; then
+            if ! gh pr edit "$PR_NUMBER" --repo "$GH_REPO" --add-label "$to_add" >/dev/null 2>&1; then
+              echo "warning: unable to apply labels ($to_add) (likely read-only fork token)" >&2
+            else
+              echo "Applied labels: $to_add"
+            fi
+          else
+            echo "All derived labels already present."
+          fi
