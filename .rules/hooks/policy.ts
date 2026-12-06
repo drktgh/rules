@@ -438,11 +438,16 @@ export function runAstGrepScan(
   }
 
   let bin: string | undefined;
-  for (const candidate of ["ast-grep", "sg"]) {
-    const probe = spawnSync("which", [candidate], { encoding: "utf8" });
-    if (probe.status === 0) {
-      bin = candidate;
-      break;
+  const primary = spawnSync("which", ["ast-grep"], { encoding: "utf8" });
+  if (primary.status === 0) {
+    bin = "ast-grep";
+  } else {
+    const sgVersion = spawnSync("sg", ["--version"], { encoding: "utf8" });
+    if (
+      sgVersion.status === 0 &&
+      (sgVersion.stdout ?? "").includes("ast-grep")
+    ) {
+      bin = "sg";
     }
   }
   if (bin === undefined) {

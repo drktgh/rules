@@ -48,6 +48,9 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
+      - name: Install @ast-grep/cli
+        run: bun add -g @ast-grep/cli@0.51.1
+
       - name: Run unit tests
         run: bun test
 
