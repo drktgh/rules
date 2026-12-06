@@ -53,7 +53,7 @@ Use standard trailers at the end of the commit message after a blank line:
 
 Keep the accountable human as Git `Author:` and reserve `Co-authored-by:` strictly for human co-authors (GitHub adds both `Author:` and `Co-authored-by:` emails to the repository's **Contributors** sidebar).
 
-For AI coding tools, contributors who are **not** repository owners (`contributor` role) MUST disclose AI involvement honestly using one of two trailers (optional for `owner`/`maintainer`):
+For AI coding tools, external contributors (`contributor` role, neither repository owners nor maintainers) MUST disclose AI involvement honestly using one of two trailers (optional for `owner`/`maintainer`):
 
 - **`Generated-by: <Harness (Model)>`** — when the AI agent authored virtually the entire change and the human prompted/reviewed it:
 
@@ -116,6 +116,9 @@ bunx oxlint --deny-warnings && bunx oxfmt --check .
 ```text
 # Fails hook: trailing period on subject
 feat(cli): add sync command.
+
+# Fails hook: subject exceeds 72 total characters
+refactor(very-long-scope): keep total subject within seventy two characters
 
 # Fails review: past tense instead of imperative mood
 feat(cli): added sync command

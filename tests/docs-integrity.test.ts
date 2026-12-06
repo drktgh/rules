@@ -93,6 +93,10 @@ function extractGoodBadBlocks(markdown: string): readonly CodeBlock[] {
         section = undefined;
         continue;
       }
+      if (/^###\s+/.test(line)) {
+        section = undefined;
+        continue;
+      }
       const openMatch = /^(`{3,})(\S*)/.exec(line.trimStart());
       if (openMatch !== null && section !== undefined) {
         fenceLen = openMatch[1]?.length ?? 3;
@@ -128,6 +132,7 @@ describe("Markdown relative links", () => {
       ...walkFiles(path.join(REPO_ROOT, "rules"), [".md"]),
       ...walkFiles(path.join(REPO_ROOT, "skills"), [".md"]),
       ...walkFiles(path.join(REPO_ROOT, "templates"), [".md"]),
+      ...walkFiles(path.join(REPO_ROOT, ".github"), [".md"]),
     ];
 
     const broken: string[] = [];
@@ -148,8 +153,7 @@ describe("Markdown relative links", () => {
           target.startsWith("http://") ||
           target.startsWith("https://") ||
           target.startsWith("mailto:") ||
-          target.startsWith("#") ||
-          target.startsWith("../../")
+          target.startsWith("#")
         ) {
           continue;
         }
@@ -275,7 +279,8 @@ describe("Executable Good vs Bad language examples", () => {
           ["scan", "-c", sgPath, "--error", sample],
           { encoding: "utf8" },
         );
-        expect(res.status).not.toBe(0);
+        expect(res.error).toBeUndefined();
+        expect(res.status).toBe(1);
       }
     });
   }
@@ -314,7 +319,7 @@ describe("Executable commit-msg examples", () => {
       .map((s) => s.trim())
       .filter((s) => s.startsWith("# Fails hook:"));
 
-    expect(badCases.length).toBe(4);
+    expect(badCases.length).toBe(5);
     for (let i = 0; i < badCases.length; i += 1) {
       const msgCase = badCases[i];
       if (msgCase === undefined) {
@@ -323,7 +328,43 @@ describe("Executable commit-msg examples", () => {
       const msgFile = path.join(tmpDir, `bad_${i}.txt`);
       fs.writeFileSync(msgFile, `${msgCase}\n`);
       const res = spawnSync(hookPath, [msgFile], { encoding: "utf8" });
+      expect(res.error).toBeUndefined();
       expect(res.status).not.toBe(0);
     }
+  });
+});
+
+describe("ast-grep auto-fix rewrites", () => {
+  test("ts/no-ts-ignore and rust/no-log-crate-use-tracing produce exact expected replacements", () => {
+    const tsRule = path.join(REPO_ROOT, "ast-grep/rules/typescript/no-ts-ignore.yml");
+    const tsRes = spawnSync(
+      "ast-grep",
+      ["scan", "--stdin", "-r", tsRule, "--json=compact"],
+      {
+        input: "// Do not use @ts-ignore\n// @ts-ignore legacy\n",
+        encoding: "utf8",
+      },
+    );
+    expect(tsRes.status).toBe(1);
+    const tsMatches = JSON.parse(tsRes.stdout) as { readonly replacement?: string }[];
+    expect(tsMatches).toHaveLength(1);
+    expect(tsMatches[0]?.replacement).toBe("// @ts-expect-error legacy");
+
+    const rustRule = path.join(
+      REPO_ROOT,
+      "ast-grep/rules/rust/no-log-crate-use-tracing.yml",
+    );
+    const rustRes = spawnSync(
+      "ast-grep",
+      ["scan", "--stdin", "-r", rustRule, "--json=compact"],
+      {
+        input: 'fn f() { log::warn!["low"]; }\n',
+        encoding: "utf8",
+      },
+    );
+    expect(rustRes.status).toBe(1);
+    const rustMatches = JSON.parse(rustRes.stdout) as { readonly replacement?: string }[];
+    expect(rustMatches).toHaveLength(1);
+    expect(rustMatches[0]?.replacement).toBe('tracing::warn!["low"]');
   });
 });

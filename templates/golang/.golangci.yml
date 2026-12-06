@@ -22,6 +22,11 @@ linters:
         - name: error-return
         - name: error-strings
         - name: error-naming
+  exclusions:
+    rules:
+      - path: (_test\.go$|^cmd/|/cmd/)
+        linters:
+          - forbidigo
 
 formatters:
   enable:

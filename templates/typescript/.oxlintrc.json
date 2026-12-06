@@ -7,7 +7,7 @@
     "pedantic": "warn"
   },
   "rules": {
-    "no-console": "error",
+    "no-console": ["error", { "allow": ["warn", "error"] }],
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error"
   },

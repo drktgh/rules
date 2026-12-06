@@ -29,14 +29,14 @@ Before guessing Effect APIs or combinator signatures, consult the official LLM-r
    - Model expected domain errors with `Schema.TaggedError` (or `Data.TaggedError`).
    - **Banned** (`ast-grep`): raw `throw` (`effect/no-raw-throw`), `try`/`catch` (`effect/no-try-catch`), and `new Promise(...)` (`effect/no-new-promise`).
    - Wrap synchronous/async foreign boundaries with `Effect.try`, `Effect.tryPromise`, or `Effect.async`, and handle errors via `Effect.catchTag` / `Effect.catchAll`.
-4. **Services & Dependency Injection (`Context.Service` & `Layer`)**:
-   - Define services using `Context.Service` (or `Effect.Service`) with `readonly` methods.
+4. **Services & Dependency Injection (`Context.Tag` & `Layer`)**:
+   - Define services using `Context.Tag` (or `Effect.Service`) with `readonly` methods.
    - Keep individual service method signatures free of leaked requirements (`R = never`); compose dependencies cleanly through `Layer`.
 5. **Data Modeling (`effect/Schema`)**:
-   - Use `Schema` (from `effect`) for validation, branded types, variants, and JSON codecs instead of third-party validators (`ast-grep`: `effect/no-zod-import` bans `zod` imports).
+   - Use `Schema` (from `effect`) for validation, branded types, variants, and JSON codecs instead of third-party validators (`ast-grep`: `effect/no-zod-import` bans `zod`).
 6. **Application Entrypoints (`runMain`)**:
    - Execute top-level programs with `BunRuntime.runMain(program)` (or `NodeRuntime.runMain(program)`) so `SIGINT`/interruption and resource finalization work cleanly.
-   - Avoid calling `Effect.runPromise` / `Effect.runSync` inside library or service modules (`ast-grep`: `effect/no-effect-run-promise` warns outside entrypoints and tests).
+   - Avoid calling `Effect.runPromise` / `Effect.runSync` inside library or service modules (`ast-grep`: `effect/no-effect-run-promise` enforces this outside entrypoints, `cli/`, and tests).
 7. **Testing**:
    - Use `@effect/vitest` (or Bun tests backed by a managed `ManagedRuntime` and `TestClock`) instead of mocking internals ad-hoc.
 

@@ -5,11 +5,11 @@ message: Avoid `@ts-ignore`, which silently hides all type errors. Use `@ts-expe
 rule:
   pattern: $COMMENT
   kind: comment
-  regex: "@ts-ignore"
+  regex: "(?m)^(?://+|/\\*+|\\s*\\*)\\s*@ts-ignore\\b"
 transform:
   FIXED:
     replace:
       source: $COMMENT
-      replace: "@ts-ignore"
-      by: "@ts-expect-error"
+      replace: "(?m)(^(?://+|/\\*+|\\s*\\*)\\s*)@ts-ignore\\b"
+      by: "${1}@ts-expect-error"
 fix: $FIXED

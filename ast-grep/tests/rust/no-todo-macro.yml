@@ -13,3 +13,7 @@ invalid:
     fn fallback() {
         unimplemented!();
     }
+  - |
+    fn brackets() {
+        std::todo!["later"];
+    }

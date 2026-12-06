@@ -8,6 +8,15 @@ valid:
     fn read(opt: Option<u8>) -> Option<u8> {
         opt
     }
+  - |
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn ok_in_tests() {
+            let x = Some(1).expect("test value");
+            assert_eq!(x, 1);
+        }
+    }
 invalid:
   - |
     fn parse(raw: &str) -> u16 {

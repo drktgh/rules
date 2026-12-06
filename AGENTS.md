@@ -21,7 +21,7 @@ Progressive-disclosure skills are available under `.agents/skills/`.
 
 - Enable local hooks (`git config core.hooksPath .githooks`) and verify `ast-grep scan --error` before opening a PR.
 - Fork contributors without `but` installed may use standard `git` locally on their fork, provided branch names (`<type>/<slug>`) and Conventional Commits match repository standards.
-- Non-owner contributors (and agents on their behalf) MUST disclose AI assistance via `Generated-by:` or `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.
+- Non-owner, non-maintainer contributors (and agents on their behalf) MUST disclose AI assistance via `Generated-by:` or `Assisted-by: <Tool (Model)>` commit trailers (never `Co-authored-by:` for AI tools) and the PR template checklist.
 
 ## Verification Commands
 

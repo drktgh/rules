@@ -5,6 +5,14 @@ valid:
         tracing::info!("server started");
         tracing::error!("connection lost");
     }
+  - |
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn ok_in_tests() {
+            println!("debug test output");
+        }
+    }
 invalid:
   - |
     fn start() {
@@ -13,4 +21,8 @@ invalid:
   - |
     fn fail() {
         eprintln!("connection lost");
+    }
+  - |
+    fn brackets() {
+        std::println!["bracketed"];
     }

@@ -28,7 +28,7 @@ Repositories with agent enforcement enabled run shared lifecycle hooks (`.rules/
 
 ## External Contributors & AI Attribution
 
-Contributors who are **not** repository owners (and AI agents acting on their behalf) MUST:
+Contributors who are neither repository owners nor maintainers (and AI agents acting on their behalf) MUST:
 
 1. Follow all repository rules in `AGENTS.md`, `CONTRIBUTING.md`, and `.rules/**/*.md`.
 2. Enable local hooks (`git config core.hooksPath .githooks`) and run `ast-grep scan --error` before opening a PR. (Fork contributors without `but` installed may use standard `git` on their fork while strictly following `<type>/<slug>` branch naming and Conventional Commits.)
