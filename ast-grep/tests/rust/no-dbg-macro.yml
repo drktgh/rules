@@ -4,8 +4,20 @@ valid:
     fn inspect(val: i32) {
         tracing::debug!(val, "inspecting value");
     }
+  - |
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn ok_in_tests() {
+            dbg!(42);
+        }
+    }
 invalid:
   - |
     fn inspect(val: i32) {
         dbg!(val);
+    }
+  - |
+    fn inspect_brackets(val: i32) {
+        std::dbg![val];
     }

@@ -4,4 +4,5 @@ valid:
   - "const eff2 = Effect.tryPromise(() => fetch(url));"
 invalid:
   - "const p = new Promise((resolve) => resolve(1));"
+  - "const p2 = new Promise<string>((resolve) => resolve('ok'));"
   - "return new Promise((_res, rej) => rej(err));"

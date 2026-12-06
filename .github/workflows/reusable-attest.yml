@@ -5,8 +5,24 @@ on:
     inputs:
       subject-path:
         description: Path or glob to release artifacts to attest
-        required: true
+        required: false
         type: string
+        default: ""
+      artifact-name:
+        description: Optional workflow artifact name to download into .attest-artifacts
+        required: false
+        type: string
+        default: ""
+      subject-digest:
+        description: Optional SHA-256 digest (sha256:...) when attesting without local files
+        required: false
+        type: string
+        default: ""
+      subject-name:
+        description: Artifact filename associated with subject-digest
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -26,7 +42,16 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Download build artifact
+        if: inputs.artifact-name != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: .attest-artifacts
+
       - name: Generate SLSA build provenance attestation
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: ${{ inputs.subject-path }}
+          subject-path: ${{ inputs.subject-path || (inputs.artifact-name != '' && '.attest-artifacts/**/*' || '') }}
+          subject-digest: ${{ inputs.subject-digest }}
+          subject-name: ${{ inputs.subject-name }}

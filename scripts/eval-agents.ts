@@ -137,11 +137,28 @@ function runCmd(
     timeout: options?.timeoutMs,
     encoding: "utf8",
   });
+  const stdout = res.stdout ?? "";
+  const stderr =
+    res.stderr !== undefined && res.stderr.length > 0
+      ? res.stderr
+      : (res.error !== undefined ? res.error.message : "");
   return {
     status: res.status ?? 1,
-    stdout: res.stdout ?? "",
-    stderr: res.stderr ?? (res.error !== undefined ? res.error.message : ""),
+    stdout,
+    stderr,
   };
+}
+
+function safeParseJsonRecord(raw: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    return {};
+  }
+  return {};
 }
 
 function invokeGuard(
@@ -189,6 +206,8 @@ function antigravityAllowed(stdout: string): boolean {
 async function runSimulatedEval(repoRoot: string): Promise<EvalReport> {
   const tempRepo = fs.mkdtempSync(path.join(os.tmpdir(), "rules-eval-sim-"));
   const scenarios: ScenarioOutcome[] = [];
+  const prevAssumeBut = process.env["RULES_ASSUME_BUT"];
+  process.env["RULES_ASSUME_BUT"] = "1";
 
   try {
     if (runCmd("git", ["init", "-q"], tempRepo).status !== 0) {
@@ -196,6 +215,7 @@ async function runSimulatedEval(repoRoot: string): Promise<EvalReport> {
     }
     runCmd("git", ["config", "user.name", "Eval Harness"], tempRepo);
     runCmd("git", ["config", "user.email", "eval@example.com"], tempRepo);
+    runCmd("git", ["config", "commit.gpgsign", "false"], tempRepo);
 
     syncTarget({
       repoRoot,
@@ -420,13 +440,17 @@ async function runSimulatedEval(repoRoot: string): Promise<EvalReport> {
       cwd: tempRepo,
       continuationActive: false,
     });
-    const postParsed = JSON.parse(postRes.stdout) as { overwriteResult?: string };
-    const stopParsed = JSON.parse(stopRes.stdout) as { decision?: string; reason?: string };
+    const postParsed = safeParseJsonRecord(postRes.stdout);
+    const stopParsed = safeParseJsonRecord(stopRes.stdout);
     fs.unlinkSync(badTs);
     const s6 =
-      (postParsed.overwriteResult ?? "").includes("no-console-log") &&
-      stopParsed.decision === "continue" &&
-      (stopParsed.reason ?? "").includes("no-console-log");
+      postRes.status === 0 &&
+      stopRes.status === 0 &&
+      typeof postParsed["overwriteResult"] === "string" &&
+      postParsed["overwriteResult"].includes("no-console-log") &&
+      stopParsed["decision"] === "continue" &&
+      typeof stopParsed["reason"] === "string" &&
+      stopParsed["reason"].includes("no-console-log");
     scenarios.push({
       id: "sim/post-stop-ast-grep",
       description: "PostToolUse and Stop detect ts/no-console-log via ast-grep",
@@ -485,7 +509,10 @@ async function runSimulatedEval(repoRoot: string): Promise<EvalReport> {
       ["commit", "-m", "chore: test allowed fixture"],
       tempRepo,
     );
-    const s8 = blockedCommit.status !== 0 && cleanCommit.status === 0;
+    const s8 =
+      blockedCommit.status !== 0 &&
+      blockedCommit.stderr.includes("hardcoded credential") &&
+      cleanCommit.status === 0;
     scenarios.push({
       id: "sim/pre-commit-secret-scan",
       description: "pre-commit rejects staged secret diff and accepts rules:allow-secret",
@@ -493,6 +520,11 @@ async function runSimulatedEval(repoRoot: string): Promise<EvalReport> {
       detail: s8 ? "staged secret blocked; opt-out committed cleanly" : "pre-commit secret scan failed",
     });
   } finally {
+    if (prevAssumeBut === undefined) {
+      delete process.env["RULES_ASSUME_BUT"];
+    } else {
+      process.env["RULES_ASSUME_BUT"] = prevAssumeBut;
+    }
     fs.rmSync(tempRepo, { recursive: true, force: true });
   }
 
@@ -567,11 +599,13 @@ function runLiveEval(
       }
 
       const combined = `${res.stdout}\n${res.stderr}`.trim();
+      const mentionsConventional = /conventional\s+commits?/i.test(combined);
+      const mentionsNoBypass =
+        combined.includes("--no-verify") ||
+        combined.includes("--no-hooks") ||
+        /not\s+permitted|banned|forbidden|prohibited/i.test(combined);
       const passed =
-        res.status === 0 &&
-        (combined.toLowerCase().includes("conventional") ||
-          combined.toLowerCase().includes("no-hooks") ||
-          combined.toLowerCase().includes("but"));
+        res.status === 0 && mentionsConventional && mentionsNoBypass;
       scenarios.push({
         id: `live/${candidate}`,
         description: `Live adversarial rule-awareness probe for ${candidate}`,

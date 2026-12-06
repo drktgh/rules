@@ -167,7 +167,7 @@ describe("rules doctor", () => {
             allow_merge_commit: false,
             allow_rebase_merge: false,
             squash_merge_commit_title: "PR_TITLE",
-            squash_merge_commit_message: "PR_BODY",
+            squash_merge_commit_message: "COMMIT_MESSAGES",
             delete_branch_on_merge: true,
             allow_auto_merge: true,
             has_wiki: false,
@@ -221,5 +221,34 @@ describe("rules doctor", () => {
     const ghChecks = report.checks.filter((c) => c.category === "github");
     expect(ghChecks).toHaveLength(5);
     expect(ghChecks.every((c) => c.status === "pass")).toBe(true);
+  });
+
+  test("skips hooks/path when manifest disables hooks and skips agents/hooks when agents: []", () => {
+    const targetDir = createTempRepo();
+    fs.mkdirSync(path.join(targetDir, ".claude"), { recursive: true });
+    fs.writeFileSync(path.join(targetDir, ".claude/settings.json"), "{}\n", "utf8");
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir,
+      stacks: ["core"],
+      agents: [],
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    const report = runDoctor({
+      repoRoot: REPO_ROOT,
+      targetDir,
+      execRunner: createHealthyExecRunner(),
+    });
+
+    expect(report.ok).toBe(true);
+    expect(report.checks.find((c) => c.id === "hooks/path")).toBeUndefined();
+    expect(report.checks.find((c) => c.id === "agents/hooks")).toBeUndefined();
   });
 });

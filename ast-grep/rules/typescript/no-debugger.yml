@@ -4,4 +4,3 @@ severity: error
 message: Remove `debugger` statements before committing.
 rule:
   kind: debugger_statement
-fix: ""

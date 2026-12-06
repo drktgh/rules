@@ -96,9 +96,9 @@ interface ParsedArgs {
   readonly json: boolean;
   readonly markdown: boolean;
   readonly targetDir: string;
-  readonly hooks: boolean;
-  readonly ci: boolean;
-  readonly github: boolean;
+  readonly hooks?: boolean;
+  readonly ci?: boolean;
+  readonly github?: boolean;
   readonly githubAudit: boolean;
   readonly templates: boolean;
   readonly force: boolean;
@@ -124,9 +124,9 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let json = false;
   let markdown = false;
   let targetDir = process.cwd();
-  let hooks = true;
-  let ci = true;
-  let github = true;
+  let hooks: boolean | undefined;
+  let ci: boolean | undefined;
+  let github: boolean | undefined;
   let githubAudit = false;
   let templates = false;
   let force = false;
@@ -190,7 +190,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--stacks") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --stacks");
       }
       stacksCsv = next;
@@ -199,7 +199,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--ts-linter") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --ts-linter");
       }
       tsLinter = parseTsLinter(next);
@@ -208,7 +208,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--agents") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --agents");
       }
       agents = parseAgents(next);
@@ -217,7 +217,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--repo") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --repo");
       }
       repo = next;
@@ -244,7 +244,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--pr-body") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --pr-body");
       }
       prBodyPath = next;
@@ -271,7 +271,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--author-association") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --author-association");
       }
       authorAssociation = next;
@@ -289,7 +289,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--target") {
       const next = argv[i + 1];
-      if (next === undefined) {
+      if (next === undefined || next.startsWith("-")) {
         throw new Error("Missing value for --target");
       }
       targetDir = path.resolve(next);
@@ -317,9 +317,9 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     json,
     markdown,
     targetDir,
-    hooks,
-    ci,
-    github,
+    ...(hooks !== undefined ? { hooks } : {}),
+    ...(ci !== undefined ? { ci } : {}),
+    ...(github !== undefined ? { github } : {}),
     githubAudit,
     templates,
     force,
@@ -445,9 +445,9 @@ async function main(): Promise<number> {
         stacks,
         ...(tsLinter !== undefined ? { tsLinter } : {}),
         ...(agents !== undefined ? { agents } : {}),
-        hooks: args.hooks,
-        ci: args.ci,
-        github: args.github,
+        hooks: args.hooks ?? true,
+        ci: args.ci ?? true,
+        github: args.github ?? true,
         templates: args.templates,
         force: args.force,
         dryRun: args.dryRun,
@@ -469,11 +469,12 @@ async function main(): Promise<number> {
         stacks,
         ...(tsLinter !== undefined ? { tsLinter } : {}),
         agents,
-        hooks: existing.hooks,
-        ci: existing.ci,
-        github: existing.github,
+        hooks: args.hooks ?? existing.hooks,
+        ci: args.ci ?? existing.ci,
+        github: args.github ?? existing.github,
         templates: existing.templates || args.templates,
         force: args.force,
+        forceTemplates: args.templates && args.force,
         dryRun: args.dryRun,
       });
       printSyncSummary(result, args.dryRun);
@@ -495,6 +496,7 @@ async function main(): Promise<number> {
           : undefined;
       const result = applyGitHubGovernance({
         dryRun: args.dryRun,
+        cwd: args.targetDir,
         ...(args.repo !== undefined ? { repo: args.repo } : {}),
         ...(requiredChecks !== undefined ? { requiredChecks } : {}),
       });

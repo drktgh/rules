@@ -11,11 +11,11 @@ Use this skill whenever crafting commit messages, PR titles, or amending commit 
 
 ## Checklist
 
-1. **Subject**: `<type>(<optional-scope>): <imperative subject>` (`<= 72` chars, lowercase, no trailing period).
+1. **Subject**: `<type>(<optional-scope>): <imperative subject>` (`<= 72` chars, lowercase type/scope, no trailing period).
    - Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
 2. **Separator**: Put exactly one blank line between subject and body.
 3. **Body**: Wrap prose lines at 72 characters (URLs, fenced code blocks, Markdown tables, and trailers are exempt). Explain *why*, not just what changed.
 4. **Trailers**: Use `BREAKING CHANGE: <summary>`, `Closes #<n>`, `Refs #<n>`.
-5. **External contributor AI attribution**: Non-owner contributors (and agents on their behalf) must add `Generated-by: <Harness (Model)>` (solely/mostly agent-authored) or `Assisted-by: <Harness (Model)>` (human-driven with AI assistance); never `Co-authored-by:` for AI tools (reserve `Co-authored-by:` for humans).
+5. **External contributor AI attribution**: Non-owner, non-maintainer contributors (and agents on their behalf) must add `Generated-by: <Harness (Model)>` (solely/mostly agent-authored) or `Assisted-by: <Harness (Model)>` (human-driven with AI assistance); never `Co-authored-by:` for AI tools (reserve `Co-authored-by:` for humans).
 
 See `.rules/core/commits.md` for full Good vs. Bad examples.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
   buildSessionSummary,
+  detectHasBut,
   evaluateCommand,
   evaluateFileContent,
   evaluateFilePath,
@@ -69,32 +69,41 @@ function asString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
+function findMarkerRoot(startDir: string): string | undefined {
+  let current = path.resolve(startDir);
+  while (true) {
+    if (
+      fs.existsSync(path.join(current, "sgconfig.yml")) ||
+      fs.existsSync(path.join(current, ".rules.json"))
+    ) {
+      return current;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return undefined;
+    }
+    current = parent;
+  }
+}
+
 function resolveRepoRoot(payload: Record<string, unknown>): string {
-  const cwd = asString(payload["cwd"]);
-  if (cwd !== undefined && cwd.length > 0) {
-    return cwd;
-  }
-  const workspaces = payload["workspacePaths"];
-  if (Array.isArray(workspaces) && typeof workspaces[0] === "string") {
-    return workspaces[0];
-  }
   const envDir = process.env["CLAUDE_PROJECT_DIR"];
   if (envDir !== undefined && envDir.length > 0) {
     return envDir;
   }
-  return process.cwd();
-}
-
-function detectHasBut(): boolean {
-  const override = process.env["RULES_ASSUME_BUT"];
-  if (override === "1") {
-    return true;
+  const cwd = asString(payload["cwd"]);
+  if (cwd !== undefined && cwd.length > 0) {
+    return findMarkerRoot(cwd) ?? cwd;
   }
-  if (override === "0") {
-    return false;
+  const workspaces = payload["workspacePaths"];
+  if (
+    Array.isArray(workspaces) &&
+    typeof workspaces[0] === "string" &&
+    workspaces[0].length > 0
+  ) {
+    return workspaces[0];
   }
-  const probe = spawnSync("which", ["but"], { encoding: "utf8" });
-  return probe.status === 0;
+  return findMarkerRoot(process.cwd()) ?? process.cwd();
 }
 
 function extractToolInfo(
@@ -129,6 +138,7 @@ function extractFilePath(toolArgs: Record<string, unknown>): string {
   return (
     asString(toolArgs["Path"]) ??
     asString(toolArgs["file_path"]) ??
+    asString(toolArgs["notebook_path"]) ??
     asString(toolArgs["path"]) ??
     ""
   );
@@ -145,7 +155,9 @@ function isAnyFileTool(toolName: string): boolean {
     toolName === "edit_file" ||
     toolName === "Read" ||
     toolName === "Write" ||
-    toolName === "Edit"
+    toolName === "Edit" ||
+    toolName === "MultiEdit" ||
+    toolName === "NotebookEdit"
   );
 }
 
@@ -154,7 +166,9 @@ function isWriteFileTool(toolName: string): boolean {
     toolName === "write_file" ||
     toolName === "edit_file" ||
     toolName === "Write" ||
-    toolName === "Edit"
+    toolName === "Edit" ||
+    toolName === "MultiEdit" ||
+    toolName === "NotebookEdit"
   );
 }
 
@@ -165,6 +179,7 @@ function extractWriteContents(toolArgs: Record<string, unknown>): readonly strin
     "content",
     "Replacement",
     "new_string",
+    "new_source",
     "newText",
     "newString",
   ] as const) {
@@ -173,15 +188,22 @@ function extractWriteContents(toolArgs: Record<string, unknown>): readonly strin
       chunks.push(val);
     }
   }
-  const edits = toolArgs["Edits"];
-  if (Array.isArray(edits)) {
+  for (const arrayKey of ["Edits", "edits"] as const) {
+    const edits = toolArgs[arrayKey];
+    if (!Array.isArray(edits)) {
+      continue;
+    }
     for (const item of edits) {
       const rec = asRecord(item);
       if (rec === undefined) {
         continue;
       }
       const rep =
-        asString(rec["Replacement"]) ?? asString(rec["replacement"]);
+        asString(rec["Replacement"]) ??
+        asString(rec["replacement"]) ??
+        asString(rec["new_string"]) ??
+        asString(rec["newText"]) ??
+        asString(rec["newString"]);
       if (rep !== undefined && rep.length > 0) {
         chunks.push(rep);
       }

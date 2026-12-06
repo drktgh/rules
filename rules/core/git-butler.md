@@ -21,15 +21,20 @@ Do **not** use raw `git` commands that mutate branches, index, commits, or remot
 - `git commit`
 - `git checkout`
 - `git switch`
+- `git restore`
 - `git branch` (creating, deleting, or renaming branches)
 - `git merge`
 - `git rebase`
 - `git reset`
+- `git clean`
+- `git revert`
 - `git stash`
+- `git cherry-pick`
+- `git fetch`
 - `git push`
 - `git pull`
 
-If a repository is not yet initialized with GitButler, initialize it with `but init` (or use `but` once initialized).
+`but` 0.23+ works directly in existing Git repositories without a separate setup command. If the target branch is missing, configure it with `but config target origin/main`.
 
 ## Bootstrap Exception (Empty Remote)
 

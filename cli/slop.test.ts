@@ -1,11 +1,24 @@
-import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
   SLOP_COMMENT_MARKER,
   type SlopInput,
   analyzePrSlop,
   formatSlopMarkdown,
   resolveRepoRole,
+  runLocalSlopCheck,
 } from "./slop.ts";
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0, tempDirs.length)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 function makeBaseInput(overrides: Partial<SlopInput> = {}): SlopInput {
   return {
@@ -171,5 +184,76 @@ describe("analyzePrSlop", () => {
     const md = formatSlopMarkdown(ownerReport);
     expect(md).toContain(SLOP_COMMENT_MARKER);
     expect(md).toContain("Advisory notice only");
+  });
+
+  test("flags test.skip and .only() inside test files", () => {
+    const report = analyzePrSlop(
+      makeBaseInput({
+        changedFiles: ["src/app.test.ts"],
+        diff: [
+          "diff --git a/src/app.test.ts b/src/app.test.ts",
+          "+++ b/src/app.test.ts",
+          '+test.skip("flaky", () => {});',
+        ].join("\n"),
+      }),
+    );
+    expect(report.findings.map((f) => f.id)).toContain("check-weakening");
+  });
+});
+
+describe("runLocalSlopCheck", () => {
+  test("isolates PR commits from newer main commits via double-dot log range and throws on missing --pr-body", () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "rules-slop-git-"));
+    tempDirs.push(repo);
+
+    const runGit = (args: readonly string[]): void => {
+      const res = spawnSync("git", args, { cwd: repo, encoding: "utf8" });
+      expect(res.status).toBe(0);
+    };
+
+    runGit(["init", "-q"]);
+    runGit(["config", "user.name", "Test"]);
+    runGit(["config", "user.email", "test@example.com"]);
+    runGit(["config", "commit.gpgsign", "false"]);
+    fs.writeFileSync(path.join(repo, "a.ts"), "export const a = 1;\n");
+    runGit(["add", "a.ts"]);
+    runGit(["commit", "-m", "chore: base commit"]);
+
+    runGit(["checkout", "-b", "feat/pr"]);
+    fs.writeFileSync(path.join(repo, "pr.ts"), "export const p = 1;\n");
+    runGit(["add", "pr.ts"]);
+    runGit(["commit", "-m", "feat: pr work"]);
+
+    // Advance base branch (master/main) with a commit containing Co-authored-by Claude
+    runGit(["checkout", "-"]);
+    fs.writeFileSync(path.join(repo, "main.ts"), "export const m = 1;\n");
+    runGit(["add", "main.ts"]);
+    runGit([
+      "commit",
+      "-m",
+      "chore: newer base commit",
+      "-m",
+      "Co-authored-by: Claude <noreply@anthropic.com>",
+    ]);
+    const baseBranch = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
+      cwd: repo,
+      encoding: "utf8",
+    }).stdout.trim();
+
+    runGit(["checkout", "feat/pr"]);
+    const report = runLocalSlopCheck({
+      cwd: repo,
+      baseRef: baseBranch,
+      prTitle: "feat: pr work",
+    });
+    expect(report.findings.map((f) => f.id)).not.toContain("ai-attribution-hygiene");
+
+    expect(() =>
+      runLocalSlopCheck({
+        cwd: repo,
+        baseRef: baseBranch,
+        prBodyPath: path.join(repo, "missing.md"),
+      }),
+    ).toThrow("PR body file not found");
   });
 });

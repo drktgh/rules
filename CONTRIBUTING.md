@@ -25,4 +25,4 @@ bun run ast:scan
 ## External Contributors & AI-Assisted Contributions
 
 - **Fork workflow**: If you are an external contributor working on a fork without GitButler (`but`) installed, you may use standard `git` locally, provided your branch names (`<type>/<slug>`), commit messages, and PR checks strictly satisfy all repository rules.
-- **Mandatory AI attribution**: Contributors who are not repository owners MUST disclose AI involvement honestly using `Generated-by: <Harness (Model)>` (when the agent wrote virtually the entire change) or `Assisted-by: <Harness (Model)>` (when human-driven with AI help) commit trailers—never `Co-authored-by:` for AI tools—and by completing the AI disclosure section in the Pull Request template.
+- **Mandatory AI attribution**: External contributors (neither repository owners nor maintainers) MUST disclose AI involvement honestly using `Generated-by: <Harness (Model)>` (when the agent wrote virtually the entire change) or `Assisted-by: <Harness (Model)>` (when human-driven with AI help) commit trailers—never `Co-authored-by:` for AI tools—and by completing the AI disclosure section in the Pull Request template.

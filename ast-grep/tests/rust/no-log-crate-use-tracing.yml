@@ -14,3 +14,7 @@ invalid:
     fn err() {
         log::error!("failed");
     }
+  - |
+    fn warn_brackets() {
+        log::warn!["low memory"];
+    }

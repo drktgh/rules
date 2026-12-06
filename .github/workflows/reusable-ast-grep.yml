@@ -36,5 +36,9 @@ jobs:
           AST_GREP_VERSION: ${{ inputs.ast-grep-version }}
           AST_GREP_CONFIG: ${{ inputs.config }}
         run: |
+          if [ "$AST_GREP_CONFIG" = "sgconfig.yml" ] && [ ! -f "$AST_GREP_CONFIG" ]; then
+            echo "No sgconfig.yml present; skipping ast-grep scan."
+            exit 0
+          fi
           bun add -g "@ast-grep/cli@${AST_GREP_VERSION}"
           ast-grep scan -c "${AST_GREP_CONFIG}" --error

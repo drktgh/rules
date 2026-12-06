@@ -2,10 +2,12 @@
 set -eu
 
 if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  added_lines=$(git diff --cached -U0 --diff-filter=ACMR --no-color 2>/dev/null \
-    | grep -E '^\+' \
-    | grep -vE '^\+\+\+ ' \
-    | sed 's/^+//' \
+  added_lines=$(git diff --cached -U0 --diff-filter=ACMR --no-color --no-ext-diff --no-textconv 2>/dev/null \
+    | awk '
+      /^diff --git / || /^\+\+\+ / { in_hunk = 0; next }
+      /^@@ / { in_hunk = 1; next }
+      in_hunk && /^\+/ { print substr($0, 2) }
+    ' \
     | grep -vF 'rules:allow-secret' || true)
   if [ -n "$added_lines" ]; then
     secret_pattern='(^|[^A-Za-z0-9_])((ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|(AKIA|ASIA)[0-9A-Z]{16}|sk-ant-[A-Za-z0-9_-]{20,}|sk-(proj-)?[A-Za-z0-9_-]{20,}|[sr]k_live_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})([^A-Za-z0-9_]|$)|-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----'

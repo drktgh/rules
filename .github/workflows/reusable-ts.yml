@@ -65,12 +65,13 @@ jobs:
         env:
           TS_LINTER: ${{ inputs.ts_linter }}
         run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
           case "$TS_LINTER" in
             oxlint)
-              if ! command -v oxlint >/dev/null 2>&1 || ! command -v oxfmt >/dev/null 2>&1; then
+              if ! command -v oxlint >/dev/null 2>&1 || ! command -v oxfmt >/dev/null 2>&1 || ! command -v tsgolint >/dev/null 2>&1; then
                 bun add -g oxlint oxlint-tsgolint oxfmt
               fi
-              oxlint
+              oxlint --deny-warnings
               oxfmt --check
               ;;
             biome)
@@ -89,10 +90,14 @@ jobs:
         if: inputs.run_typecheck
         run: |
           if [ -f "tsconfig.json" ]; then
-            bunx tsc --noEmit
+            if [ -x "./node_modules/.bin/tsc" ]; then
+              ./node_modules/.bin/tsc --noEmit
+            else
+              bunx -p typescript tsc --noEmit
+            fi
           fi
 
       - name: Run tests
         env:
           TEST_COMMAND: ${{ inputs.test_command }}
-        run: sh -c "$TEST_COMMAND"
+        run: bash -euo pipefail -c "$TEST_COMMAND"

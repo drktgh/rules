@@ -2,7 +2,7 @@
 name: effect-ts
 description: >-
   Write idiomatic Effect-TS code using Effect.gen, Schema.TaggedError,
-  Context.Service/Layer DI, BunRuntime.runMain, effect.solutions, and @effect/language-service.
+  Context.Tag/Layer DI, BunRuntime.runMain, effect.solutions, and @effect/language-service.
 ---
 
 # Effect-TS Idioms
@@ -20,7 +20,7 @@ Use this skill before writing or refactoring Effect-TS modules.
 1. Use `Effect.gen` / `Effect.fn` and always `yield*` effects.
 2. Avoid tacit/point-free usage (`Effect.map((x) => fn(x))`, not `Effect.map(fn)`).
 3. Model domain errors with `Schema.TaggedError`; never use raw `throw`, `try/catch`, or `new Promise(...)`.
-4. Define services via `Context.Service` / `Effect.Service` with `R = never` methods and wire via `Layer`.
+4. Define services via `Context.Tag` / `Effect.Service` with `R = never` methods and wire via `Layer`.
 5. Use `effect/Schema` for validation/codecs and `BunRuntime.runMain` at entrypoints.
 
 See `.rules/effect-ts/rules.md` for full examples.

@@ -7,9 +7,9 @@ if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
   exit 1
 fi
 
-SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+$'
 TRAILER_PATTERN='^([A-Za-z][A-Za-z0-9-]*|BREAKING[- ]CHANGE): .+$'
-AI_COAUTHOR_PATTERN='^Co-authored-by:.*(noreply@anthropic\.com|claude|copilot|cursor|chatgpt|openai|codex|gemini|antigravity|aider|devin|windsurf)'
+AI_COAUTHOR_PATTERN='^Co-authored-by:.*(^|[^A-Za-z0-9])(noreply@anthropic\.com|claude|copilot|cursor|chatgpt|openai|codex|gemini|antigravity|aider|devin|windsurf)([^A-Za-z0-9]|$)'
 
 validate_message() {
   line_no=0
@@ -57,6 +57,10 @@ EOF
           return 1
           ;;
       esac
+      if [ "${#subject}" -gt 72 ]; then
+        echo "error: commit subject exceeds 72 chars (${#subject} chars): '$subject'" >&2
+        return 1
+      fi
       expect_blank=1
       continue
     fi
@@ -87,10 +91,6 @@ EOF
       continue
     fi
 
-    case "$line" in
-      *"http://"*|*"https://"*) continue ;;
-      \|*|" "\|*|"  "\|*) continue ;;
-    esac
     if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
       if printf '%s\n' "$line" | grep -Eiq "$AI_COAUTHOR_PATTERN"; then
         echo "error: do not use Co-authored-by for AI tools (it adds bots to GitHub Contributors); use 'Generated-by:' or 'Assisted-by:' instead" >&2
@@ -98,6 +98,11 @@ EOF
       fi
       continue
     fi
+
+    case "$line" in
+      *"http://"*|*"https://"*) continue ;;
+      \|*|" "\|*|"  "\|*) continue ;;
+    esac
 
     if [ "${#line}" -gt 72 ]; then
       echo "error: commit body line exceeds 72 chars (${#line} chars): '$line'" >&2

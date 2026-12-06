@@ -102,6 +102,27 @@ export const defaultGhRunner: CommandRunner = (args, stdin) => {
   };
 };
 
+/**
+ * Creates a `gh` command runner scoped to an optional working directory.
+ */
+export function createGhRunner(cwd?: string): CommandRunner {
+  if (cwd === undefined) {
+    return defaultGhRunner;
+  }
+  return (args, stdin) => {
+    const res = spawnSync("gh", args, {
+      cwd,
+      input: stdin,
+      encoding: "utf8",
+    });
+    return {
+      status: res.status ?? 1,
+      stdout: res.stdout ?? "",
+      stderr: res.stderr ?? (res.error !== undefined ? res.error.message : ""),
+    };
+  };
+}
+
 export interface RulesetPayload {
   readonly name: string;
   readonly target: "branch" | "tag";
@@ -260,6 +281,7 @@ function parseExistingRulesets(rawJson: string): readonly ExistingRuleset[] {
 
 export interface GitHubApplyOptions {
   readonly repo?: string;
+  readonly cwd?: string;
   readonly requiredChecks?: readonly string[];
   readonly dryRun: boolean;
   readonly runner?: CommandRunner;
@@ -282,7 +304,7 @@ export interface GitHubApplyResult {
 export function applyGitHubGovernance(
   options: GitHubApplyOptions,
 ): GitHubApplyResult {
-  const runner = options.runner ?? defaultGhRunner;
+  const runner = options.runner ?? createGhRunner(options.cwd);
   const repo = options.repo ?? detectRepoName(runner);
   const checks = options.requiredChecks ?? DEFAULT_REQUIRED_CHECKS;
   const steps: GitHubApplyStep[] = [];
@@ -309,7 +331,7 @@ export function applyGitHubGovernance(
       allow_merge_commit: false,
       allow_rebase_merge: false,
       squash_merge_commit_title: "PR_TITLE",
-      squash_merge_commit_message: "PR_BODY",
+      squash_merge_commit_message: "COMMIT_MESSAGES",
       delete_branch_on_merge: true,
       allow_auto_merge: true,
       has_wiki: false,
@@ -339,12 +361,43 @@ export function applyGitHubGovernance(
     "PUT",
     `repos/${repo}/automated-security-fixes`,
   ]);
-  applyStep("Enable private vulnerability reporting", [
-    "api",
-    "--method",
-    "PUT",
-    `repos/${repo}/private-vulnerability-reporting`,
-  ]);
+  if (options.dryRun) {
+    steps.push({
+      description: "Enable private vulnerability reporting",
+      status: "planned",
+    });
+  } else {
+    const pvrArgs = [
+      "api",
+      "--method",
+      "PUT",
+      `repos/${repo}/private-vulnerability-reporting`,
+    ] as const;
+    const pvrRes = runner(pvrArgs);
+    if (pvrRes.status === 0) {
+      steps.push({
+        description: "Enable private vulnerability reporting",
+        status: "applied",
+      });
+    } else {
+      const detail = `${pvrRes.stderr}\n${pvrRes.stdout}`.toLowerCase();
+      if (
+        detail.includes("422") ||
+        detail.includes("private") ||
+        detail.includes("not supported") ||
+        detail.includes("disabled")
+      ) {
+        steps.push({
+          description: "Enable private vulnerability reporting (unsupported on private repo)",
+          status: "skipped",
+        });
+      } else {
+        throw new Error(
+          `gh ${pvrArgs.join(" ")} failed: ${pvrRes.stderr.trim() || pvrRes.stdout.trim() || `exit ${pvrRes.status}`}`,
+        );
+      }
+    }
+  }
 
   // 4. Standard labels
   for (const label of STANDARD_LABELS) {
@@ -406,6 +459,7 @@ export interface GitHubAuditCheck {
 
 export interface GitHubAuditOptions {
   readonly repo?: string;
+  readonly cwd?: string;
   readonly runner?: CommandRunner;
 }
 
@@ -414,14 +468,26 @@ export interface GitHubAuditResult {
   readonly checks: readonly GitHubAuditCheck[];
 }
 
-function asJsonRecord(raw: string): Record<string, unknown> | undefined {
+function parseJsonSafe(raw: string):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly error: string } {
   const trimmed = raw.trim();
   if (trimmed.length === 0) {
-    return undefined;
+    return { ok: true, value: undefined };
   }
-  const parsed: unknown = JSON.parse(trimmed);
-  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-    return parsed as Record<string, unknown>;
+  try {
+    return { ok: true, value: JSON.parse(trimmed) as unknown };
+  } catch (err: unknown) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+function asRecordValue(value: unknown): Record<string, unknown> | undefined {
+  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
   }
   return undefined;
 }
@@ -433,7 +499,7 @@ function asJsonRecord(raw: string): Record<string, unknown> | undefined {
 export function auditGitHubGovernance(
   options: GitHubAuditOptions = {},
 ): GitHubAuditResult {
-  const runner = options.runner ?? defaultGhRunner;
+  const runner = options.runner ?? createGhRunner(options.cwd);
   const repo = options.repo ?? detectRepoName(runner);
   const remediation = `Run: rules github apply --repo ${repo}`;
   const checks: GitHubAuditCheck[] = [];
@@ -449,35 +515,46 @@ export function auditGitHubGovernance(
       remediation,
     });
   } else {
-    const rec = asJsonRecord(repoRes.stdout) ?? {};
-    const expected: readonly [string, unknown][] = [
-      ["allow_squash_merge", true],
-      ["allow_merge_commit", false],
-      ["allow_rebase_merge", false],
-      ["squash_merge_commit_title", "PR_TITLE"],
-      ["squash_merge_commit_message", "PR_BODY"],
-      ["delete_branch_on_merge", true],
-      ["allow_auto_merge", true],
-      ["has_wiki", false],
-    ];
-    const mismatched = expected
-      .filter(([key, val]) => rec[key] !== val)
-      .map(([key, val]) => `${key}=${String(rec[key])} (expected ${String(val)})`);
-    checks.push(
-      mismatched.length === 0
-        ? {
-            id: "github/repo-settings",
-            status: "pass",
-            summary: "Squash-only merges, auto-delete, auto-merge, and wiki-off match standard",
-          }
-        : {
-            id: "github/repo-settings",
-            status: "fail",
-            summary: "Repository merge/feature settings drifted from standard",
-            detail: mismatched.join("; "),
-            remediation,
-          },
-    );
+    const parsedRepo = parseJsonSafe(repoRes.stdout);
+    if (!parsedRepo.ok) {
+      checks.push({
+        id: "github/repo-settings",
+        status: "fail",
+        summary: "Repository settings returned invalid JSON",
+        detail: parsedRepo.error,
+        remediation,
+      });
+    } else {
+      const rec = asRecordValue(parsedRepo.value) ?? {};
+      const expected: readonly [string, unknown][] = [
+        ["allow_squash_merge", true],
+        ["allow_merge_commit", false],
+        ["allow_rebase_merge", false],
+        ["squash_merge_commit_title", "PR_TITLE"],
+        ["squash_merge_commit_message", "COMMIT_MESSAGES"],
+        ["delete_branch_on_merge", true],
+        ["allow_auto_merge", true],
+        ["has_wiki", false],
+      ];
+      const mismatched = expected
+        .filter(([key, val]) => rec[key] !== val)
+        .map(([key, val]) => `${key}=${String(rec[key])} (expected ${String(val)})`);
+      checks.push(
+        mismatched.length === 0
+          ? {
+              id: "github/repo-settings",
+              status: "pass",
+              summary: "Squash-only merges, auto-delete, auto-merge, and wiki-off match standard",
+            }
+          : {
+              id: "github/repo-settings",
+              status: "fail",
+              summary: "Repository merge/feature settings drifted from standard",
+              detail: mismatched.join("; "),
+              remediation,
+            },
+      );
+    }
   }
 
   // 2. Actions workflow permissions
@@ -491,24 +568,35 @@ export function auditGitHubGovernance(
       remediation,
     });
   } else {
-    const rec = asJsonRecord(actionsRes.stdout) ?? {};
-    const permOk = rec["default_workflow_permissions"] === "read";
-    const prOk = rec["can_approve_pull_request_reviews"] === true;
-    checks.push(
-      permOk && prOk
-        ? {
-            id: "github/actions-permissions",
-            status: "pass",
-            summary: "Actions default permissions set to read with PR creation enabled",
-          }
-        : {
-            id: "github/actions-permissions",
-            status: "fail",
-            summary: "Actions workflow permissions drifted from standard",
-            detail: `default_workflow_permissions=${String(rec["default_workflow_permissions"])}, can_approve_pull_request_reviews=${String(rec["can_approve_pull_request_reviews"])}`,
-            remediation,
-          },
-    );
+    const parsedActions = parseJsonSafe(actionsRes.stdout);
+    if (!parsedActions.ok) {
+      checks.push({
+        id: "github/actions-permissions",
+        status: "fail",
+        summary: "Actions workflow permissions returned invalid JSON",
+        detail: parsedActions.error,
+        remediation,
+      });
+    } else {
+      const rec = asRecordValue(parsedActions.value) ?? {};
+      const permOk = rec["default_workflow_permissions"] === "read";
+      const prOk = rec["can_approve_pull_request_reviews"] === true;
+      checks.push(
+        permOk && prOk
+          ? {
+              id: "github/actions-permissions",
+              status: "pass",
+              summary: "Actions default permissions set to read with PR creation enabled",
+            }
+          : {
+              id: "github/actions-permissions",
+              status: "fail",
+              summary: "Actions workflow permissions drifted from standard",
+              detail: `default_workflow_permissions=${String(rec["default_workflow_permissions"])}, can_approve_pull_request_reviews=${String(rec["can_approve_pull_request_reviews"])}`,
+              remediation,
+            },
+      );
+    }
   }
 
   // 3. Dependabot vulnerability alerts
@@ -549,36 +637,45 @@ export function auditGitHubGovernance(
       remediation,
     });
   } else {
-    const parsed: unknown = JSON.parse(labelsRes.stdout.trim() || "[]");
-    const present = new Set<string>();
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (typeof item === "object" && item !== null) {
-          const name = (item as Record<string, unknown>)["name"];
+    const parsedLabels = parseJsonSafe(labelsRes.stdout);
+    if (!parsedLabels.ok) {
+      checks.push({
+        id: "github/labels",
+        status: "fail",
+        summary: "Repository labels returned invalid JSON",
+        detail: parsedLabels.error,
+        remediation,
+      });
+    } else {
+      const present = new Set<string>();
+      if (Array.isArray(parsedLabels.value)) {
+        for (const item of parsedLabels.value) {
+          const rec = asRecordValue(item);
+          const name = rec?.["name"];
           if (typeof name === "string") {
             present.add(name);
           }
         }
       }
+      const missing = STANDARD_LABELS.map((l) => l.name).filter(
+        (name) => !present.has(name),
+      );
+      checks.push(
+        missing.length === 0
+          ? {
+              id: "github/labels",
+              status: "pass",
+              summary: `All ${STANDARD_LABELS.length} standard labels are present`,
+            }
+          : {
+              id: "github/labels",
+              status: "fail",
+              summary: `Missing ${missing.length} standard label(s)`,
+              detail: missing.join(", "),
+              remediation,
+            },
+      );
     }
-    const missing = STANDARD_LABELS.map((l) => l.name).filter(
-      (name) => !present.has(name),
-    );
-    checks.push(
-      missing.length === 0
-        ? {
-            id: "github/labels",
-            status: "pass",
-            summary: `All ${STANDARD_LABELS.length} standard labels are present`,
-          }
-        : {
-            id: "github/labels",
-            status: "fail",
-            summary: `Missing ${missing.length} standard label(s)`,
-            detail: missing.join(", "),
-            remediation,
-          },
-    );
   }
 
   // 5. Branch & tag rulesets
@@ -592,38 +689,46 @@ export function auditGitHubGovernance(
       remediation,
     });
   } else {
-    const parsed: unknown = JSON.parse(rulesetsRes.stdout.trim() || "[]");
-    const activeNames = new Set<string>();
-    if (Array.isArray(parsed)) {
-      for (const item of parsed) {
-        if (typeof item === "object" && item !== null) {
-          const rec = item as Record<string, unknown>;
+    const parsedRulesets = parseJsonSafe(rulesetsRes.stdout);
+    if (!parsedRulesets.ok) {
+      checks.push({
+        id: "github/rulesets",
+        status: "fail",
+        summary: "Repository rulesets returned invalid JSON",
+        detail: parsedRulesets.error,
+        remediation,
+      });
+    } else {
+      const activeNames = new Set<string>();
+      if (Array.isArray(parsedRulesets.value)) {
+        for (const item of parsedRulesets.value) {
+          const rec = asRecordValue(item);
           if (
-            typeof rec["name"] === "string" &&
+            typeof rec?.["name"] === "string" &&
             rec["enforcement"] === "active"
           ) {
             activeNames.add(rec["name"]);
           }
         }
       }
+      const missingRulesets = ["protect-main", "protect-semver-tags"].filter(
+        (name) => !activeNames.has(name),
+      );
+      checks.push(
+        missingRulesets.length === 0
+          ? {
+              id: "github/rulesets",
+              status: "pass",
+              summary: "protect-main and protect-semver-tags rulesets are active",
+            }
+          : {
+              id: "github/rulesets",
+              status: "fail",
+              summary: `Missing or inactive required ruleset(s): ${missingRulesets.join(", ")}`,
+              remediation,
+            },
+      );
     }
-    const missingRulesets = ["protect-main", "protect-semver-tags"].filter(
-      (name) => !activeNames.has(name),
-    );
-    checks.push(
-      missingRulesets.length === 0
-        ? {
-            id: "github/rulesets",
-            status: "pass",
-            summary: "protect-main and protect-semver-tags rulesets are active",
-          }
-        : {
-            id: "github/rulesets",
-            status: "fail",
-            summary: `Missing or inactive required ruleset(s): ${missingRulesets.join(", ")}`,
-            remediation,
-          },
-    );
   }
 
   return { repo, checks };

@@ -6,3 +6,6 @@ invalid:
   - 'import { z } from "zod";'
   - 'import { z } from "zod/v4";'
   - "import z from 'zod';"
+  - 'export { z } from "zod";'
+  - 'await import("zod/v4");'
+  - 'const z = require("zod");'

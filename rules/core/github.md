@@ -25,7 +25,7 @@ Starter templates (copied on `init --templates` without overwriting existing fil
 
 ## Repository & Merge Settings
 
-- **Squash-only merges**: Enable squash merges (`PR_TITLE` + `PR_BODY`); disable merge commits and rebase merges to maintain a clean linear history on `main`.
+- **Squash-only merges**: Enable squash merges (`PR_TITLE` + `COMMIT_MESSAGES`); disable merge commits and rebase merges to maintain a clean linear history on `main`.
 - **Auto-delete head branches**: Enable `delete_branch_on_merge`.
 - **Auto-merge**: Enable `allow_auto_merge` so `but pr auto-merge` works out of the box.
 - **Disable unused tabs**: Disable Wiki (`has_wiki: false`) unless explicitly needed.
@@ -48,9 +48,9 @@ Starter templates (copied on `init --templates` without overwriting existing fil
 
 ## Security & Labels
 
-- **Security controls**: Enable Dependabot vulnerability alerts, automated security fixes, Secret Scanning + Push Protection, and Private Vulnerability Reporting.
+- **Security controls**: `rules github apply` enables Dependabot vulnerability alerts, automated security fixes, and private vulnerability reporting (on public repos); enable Secret Scanning + Push Protection in GitHub repository security settings.
 - **Workflow permissions**: Default `GITHUB_TOKEN` to `read`, while enabling `can_approve_pull_request_reviews` where automation (`release-please`) creates PRs.
-- **Standard labels**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `ci`, `security`, `breaking`, `dependencies`.
+- **Standard labels**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `ci`, `security`, `breaking`, `dependencies`, `needs-triage`, `slop-review`, `slop-override`.
 
 ## Declarative Provisioning (`rules github apply`)
 
