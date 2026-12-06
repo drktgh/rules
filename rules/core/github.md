@@ -10,7 +10,7 @@ Core sync includes the following managed community health and automation files:
 - `SECURITY.md` — Vulnerability reporting policy and response timelines.
 - `CODE_OF_CONDUCT.md` — Contributor Covenant standard.
 - `.github/PULL_REQUEST_TEMPLATE.md` — Standardized PR summary, testing, and checklist (compatible with `but pr template`).
-- `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}` — Structured GitHub Issue forms.
+- `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,task.yml,config.yml}` — Structured GitHub Issue forms with native Issue Types (`Bug`, `Feature`, `Task`).
 - `.github/CODEOWNERS` — Default code ownership (`* @drktgh`).
 - `.github/release.yml` — Categorized GitHub Release note sections.
 - `.github/SUPPORT.md` — Support channels and issue-filing guidance.
@@ -50,7 +50,13 @@ Starter templates (copied on `init --templates` without overwriting existing fil
 
 - **Security controls**: `rules github apply` enables Dependabot vulnerability alerts, automated security fixes, and private vulnerability reporting (on public repos); enable Secret Scanning + Push Protection in GitHub repository security settings.
 - **Workflow permissions**: Default `GITHUB_TOKEN` to `read`, while enabling `can_approve_pull_request_reviews` where automation (`release-please`) creates PRs.
-- **Standard labels**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `ci`, `security`, `breaking`, `dependencies`, `needs-triage`, `slop-review`, `slop-override`.
+- **Standard labels**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `ci`, `security`, `breaking`, `dependencies`, `needs-triage`, `slop-review`, `slop-override`, `stack`.
+- **Duplicate default pruning & auto-labeling**: `rules github apply` prunes redundant GitHub default labels (`bug`, `documentation`, `enhancement`) and keeps `good first issue` / `help wanted` / `question` / `duplicate` / `wontfix` intact. Always pass `--label` when opening PRs manually; `reusable-pr-labeler.yml` also derives type/area/stack labels automatically, and `reusable-stack-guard.yml` enforces bottom-up merging for stacked PRs.
+- **Issue Types & Saved Views**: Issue forms set native GitHub Issue Types (`type: Bug`, `type: Feature`, `type: Task`). Recommended personal dashboard (`github.com/issues`) Saved Views:
+  - Bugs: `owner:drktgh is:open type:Bug`
+  - Features: `owner:drktgh is:open type:Feature`
+  - Needs Triage / Slop: `owner:drktgh is:open (label:needs-triage OR label:slop-review)`
+  - Active PR Stacks: `owner:drktgh is:pr is:open label:stack`
 
 ## Declarative Provisioning (`rules github apply`)
 

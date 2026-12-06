@@ -1,0 +1,52 @@
+name: Reusable Stack Guard
+
+on:
+  workflow_call:
+    inputs:
+      block-non-default-base:
+        description: Fail check while PR targets a non-default parent branch so stacked PRs merge bottom-up
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  stack-guard:
+    name: Stack Base Guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify PR targets default branch before merge
+        env:
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BLOCK_NON_DEFAULT: ${{ inputs.block-non-default-base }}
+        run: |
+          set -eu
+
+          if [ -z "${PR_BASE_REF:-}" ] || [ -z "${DEFAULT_BRANCH:-}" ] || [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf "Stack Guard passed: PR targets \`%s\`.\n" "${DEFAULT_BRANCH:-main}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+
+          cat <<EOF >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+          ### Stacked PR Detected
+
+          This PR currently targets parent branch \`${PR_BASE_REF}\` instead of \`${DEFAULT_BRANCH}\`.
+
+          To preserve clean squash history and avoid merging upper stack layers into a temporary branch:
+          1. Merge the parent PR (\`${PR_BASE_REF}\` -> \`${DEFAULT_BRANCH}\`) first.
+          2. GitHub will automatically retarget this PR to \`${DEFAULT_BRANCH}\` and clear the \`stack\` label.
+          3. Locally run \`but pull && but push\` so stacked commits stay rebased.
+          EOF
+
+          if [ "$BLOCK_NON_DEFAULT" = "true" ]; then
+            echo "error: stacked PR targets '${PR_BASE_REF}'; merge '${PR_BASE_REF}' into '${DEFAULT_BRANCH}' first so this PR retargets cleanly." >&2
+            exit 1
+          fi
+
+          echo "warning: stacked PR targets '${PR_BASE_REF}' (advisory mode)." >&2

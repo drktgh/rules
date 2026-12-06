@@ -156,3 +156,15 @@ jobs:
       issues: write
       pull-requests: write
     uses: ./.github/workflows/reusable-slop-check.yml
+
+  pr-labeler:
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    uses: ./.github/workflows/reusable-pr-labeler.yml
+
+  stack-guard:
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled' && github.event.action != 'unlabeled'
+    uses: ./.github/workflows/reusable-stack-guard.yml

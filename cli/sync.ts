@@ -69,6 +69,10 @@ const GITHUB_MANAGED_FILES: readonly {
     target: ".github/ISSUE_TEMPLATE/feature_request.yml",
   },
   {
+    source: "templates/github/ISSUE_TEMPLATE/task.yml",
+    target: ".github/ISSUE_TEMPLATE/task.yml",
+  },
+  {
     source: "templates/github/ISSUE_TEMPLATE/config.yml",
     target: ".github/ISSUE_TEMPLATE/config.yml",
   },

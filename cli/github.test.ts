@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   type CommandRunner,
+  DUPLICATE_DEFAULT_LABELS,
   STANDARD_LABELS,
   applyGitHubGovernance,
   auditGitHubGovernance,
@@ -53,7 +54,9 @@ describe("applyGitHubGovernance", () => {
     expect(calls).toEqual([]);
     expect(result.repo).toBe("drktgh/rules");
     expect(result.steps.every((s) => s.status === "planned")).toBe(true);
-    expect(result.steps.length).toBe(5 + STANDARD_LABELS.length + 2);
+    expect(result.steps.length).toBe(
+      5 + STANDARD_LABELS.length + DUPLICATE_DEFAULT_LABELS.length + 2,
+    );
   });
 
   test("creates missing rulesets via POST and updates existing ones via PUT", () => {
@@ -119,6 +122,32 @@ describe("applyGitHubGovernance", () => {
     });
     expect(result.steps.find((s) => s.status === "skipped")).toBeDefined();
     expect(result.steps.some((s) => s.description.includes("protect-main"))).toBe(true);
+  });
+
+  test("skips missing duplicate default labels gracefully when not found", () => {
+    const runner: CommandRunner = (args) => {
+      if (args[0] === "label" && args[1] === "delete") {
+        return {
+          status: 1,
+          stdout: "",
+          stderr: "could not delete label: HTTP 404: Not Found",
+        };
+      }
+      if (args[0] === "api" && args[1] === "repos/drktgh/app/rulesets") {
+        return { status: 0, stdout: "[]", stderr: "" };
+      }
+      return { status: 0, stdout: "", stderr: "" };
+    };
+
+    const result = applyGitHubGovernance({
+      repo: "drktgh/app",
+      dryRun: false,
+      runner,
+    });
+    const skippedPrunes = result.steps.filter(
+      (s) => s.status === "skipped" && s.description.includes("Prune duplicate"),
+    );
+    expect(skippedPrunes).toHaveLength(DUPLICATE_DEFAULT_LABELS.length);
   });
 });
 
@@ -278,5 +307,65 @@ describe("auditGitHubGovernance", () => {
     const audit = auditGitHubGovernance({ repo: "drktgh/rules", runner });
     expect(audit.checks.find((c) => c.id === "github/repo-settings")?.status).toBe("fail");
     expect(audit.checks.find((c) => c.id === "github/labels")?.status).toBe("pass");
+  });
+
+  test("flags leftover duplicate GitHub default labels", () => {
+    const runner: CommandRunner = (args) => {
+      const joined = args.join(" ");
+      if (joined === "api repos/drktgh/rules") {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            allow_squash_merge: true,
+            allow_merge_commit: false,
+            allow_rebase_merge: false,
+            squash_merge_commit_title: "PR_TITLE",
+            squash_merge_commit_message: "COMMIT_MESSAGES",
+            delete_branch_on_merge: true,
+            allow_auto_merge: true,
+            has_wiki: false,
+          }),
+          stderr: "",
+        };
+      }
+      if (joined === "api repos/drktgh/rules/actions/permissions/workflow") {
+        return {
+          status: 0,
+          stdout: JSON.stringify({
+            default_workflow_permissions: "read",
+            can_approve_pull_request_reviews: true,
+          }),
+          stderr: "",
+        };
+      }
+      if (joined === "api repos/drktgh/rules/vulnerability-alerts") {
+        return { status: 0, stdout: "", stderr: "" };
+      }
+      if (joined.startsWith("label list ")) {
+        return {
+          status: 0,
+          stdout: JSON.stringify([
+            ...STANDARD_LABELS.map((l) => ({ name: l.name })),
+            { name: "bug" },
+            { name: "documentation" },
+          ]),
+          stderr: "",
+        };
+      }
+      return {
+        status: 0,
+        stdout: JSON.stringify([
+          { id: 1, name: "protect-main", enforcement: "active" },
+          { id: 2, name: "protect-semver-tags", enforcement: "active" },
+        ]),
+        stderr: "",
+      };
+    };
+
+    const audit = auditGitHubGovernance({ repo: "drktgh/rules", runner });
+    const labelCheck = audit.checks.find((c) => c.id === "github/labels");
+    expect(labelCheck?.status).toBe("fail");
+    expect(labelCheck?.detail).toContain("bug");
+    expect(labelCheck?.detail).toContain("documentation");
   });
 });

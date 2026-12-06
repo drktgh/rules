@@ -72,6 +72,17 @@ export const STANDARD_LABELS: readonly LabelSpec[] = [
     color: "0e8a16",
     description: "Maintainer override for slop detector gate",
   },
+  {
+    name: "stack",
+    color: "7057ff",
+    description: "Stacked PR targeting a parent feature branch (merge bottom-up)",
+  },
+];
+
+export const DUPLICATE_DEFAULT_LABELS: readonly string[] = [
+  "bug",
+  "documentation",
+  "enhancement",
 ];
 
 export const DEFAULT_REQUIRED_CHECKS: readonly string[] = [
@@ -399,7 +410,7 @@ export function applyGitHubGovernance(
     }
   }
 
-  // 4. Standard labels
+  // 4. Standard labels + prune duplicate GitHub defaults
   for (const label of STANDARD_LABELS) {
     applyStep(`Ensure label "${label.name}"`, [
       "label",
@@ -413,6 +424,36 @@ export function applyGitHubGovernance(
       label.description,
       "--force",
     ]);
+  }
+
+  for (const dupName of DUPLICATE_DEFAULT_LABELS) {
+    if (options.dryRun) {
+      steps.push({
+        description: `Prune duplicate default label "${dupName}"`,
+        status: "planned",
+      });
+      continue;
+    }
+    const delArgs = ["label", "delete", dupName, "--repo", repo, "--yes"] as const;
+    const delRes = runner(delArgs);
+    if (delRes.status === 0) {
+      steps.push({
+        description: `Prune duplicate default label "${dupName}"`,
+        status: "applied",
+      });
+    } else {
+      const detail = `${delRes.stderr}\n${delRes.stdout}`.toLowerCase();
+      if (detail.includes("404") || detail.includes("not found")) {
+        steps.push({
+          description: `Prune duplicate default label "${dupName}" (not present)`,
+          status: "skipped",
+        });
+      } else {
+        throw new Error(
+          `gh ${delArgs.join(" ")} failed: ${delRes.stderr.trim() || delRes.stdout.trim() || `exit ${delRes.status}`}`,
+        );
+      }
+    }
   }
 
   // 5. Branch & tag rulesets (idempotent create or update)
@@ -660,18 +701,28 @@ export function auditGitHubGovernance(
       const missing = STANDARD_LABELS.map((l) => l.name).filter(
         (name) => !present.has(name),
       );
+      const duplicatesPresent = DUPLICATE_DEFAULT_LABELS.filter((name) =>
+        present.has(name),
+      );
+      const details: string[] = [];
+      if (missing.length > 0) {
+        details.push(`missing: ${missing.join(", ")}`);
+      }
+      if (duplicatesPresent.length > 0) {
+        details.push(`duplicate defaults present: ${duplicatesPresent.join(", ")}`);
+      }
       checks.push(
-        missing.length === 0
+        details.length === 0
           ? {
               id: "github/labels",
               status: "pass",
-              summary: `All ${STANDARD_LABELS.length} standard labels are present`,
+              summary: `All ${STANDARD_LABELS.length} standard labels are present and no duplicate defaults remain`,
             }
           : {
               id: "github/labels",
               status: "fail",
-              summary: `Missing ${missing.length} standard label(s)`,
-              detail: missing.join(", "),
+              summary: `Label taxonomy drifted (${details.length} issue(s))`,
+              detail: details.join("; "),
               remediation,
             },
       );
