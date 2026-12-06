@@ -1,0 +1,7 @@
+id: ts/no-ts-ignore
+valid:
+  - "// @ts-expect-error legacy bridge returns untyped payload\nconst value = legacyCall();"
+  - "const value: unknown = input;"
+invalid:
+  - "// @ts-ignore\nconst value = legacyCall();"
+  - "/* @ts-ignore quick bypass */\nconst x = bad();"

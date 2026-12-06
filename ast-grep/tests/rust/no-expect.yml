@@ -1,0 +1,15 @@
+id: rust/no-expect
+valid:
+  - |
+    fn parse(raw: &str) -> Result<u16, std::num::ParseIntError> {
+        raw.parse::<u16>()
+    }
+  - |
+    fn read(opt: Option<u8>) -> Option<u8> {
+        opt
+    }
+invalid:
+  - |
+    fn parse(raw: &str) -> u16 {
+        raw.parse::<u16>().expect("valid port")
+    }

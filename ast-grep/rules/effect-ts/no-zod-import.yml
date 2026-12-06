@@ -1,0 +1,14 @@
+id: effect/no-zod-import
+language: TypeScript
+severity: error
+ignores:
+  - ".opencode/**"
+  - ".pi/**"
+  - ".rules/**"
+message: Avoid `zod` in Effect-TS codebases; use `Schema` from `effect` for validation and codecs.
+rule:
+  kind: import_statement
+  has:
+    field: source
+    kind: string
+    regex: "^['\"]zod(/.*)?['\"]$"

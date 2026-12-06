@@ -12,11 +12,11 @@
 - **Banned** in non-test code (`ast-grep`):
   - `println!` / `eprintln!` (`rust/no-println-use-tracing`)
   - `dbg!` (`rust/no-dbg-macro`)
-  - `log::trace!` / `log::debug!` / `log::info!` / `log::warn!` / `log::error!` (`rust/no-log-crate-use-tracing`)
+  - `log::trace!` / `log::debug!` / `log::info!` / `log::warn!` / `log::error!` (`ast-grep`: `rust/no-log-crate-use-tracing`, auto-fixable to `tracing::*`)
 
 ## Safety & Error Handling
 
-1. **No `.unwrap()` in non-test code** (`ast-grep`: `rust/no-unwrap`): Propagate errors with `?`, convert `Option` with `.ok_or_else(...)`, or use explicit pattern matching. Avoid `.expect()` in production paths as well (enforced via Clippy `expect_used`).
+1. **No `.unwrap()` or `.expect()` in non-test code** (`ast-grep`: `rust/no-unwrap`, `rust/no-expect`): Propagate errors with `?`, convert `Option` with `.ok_or_else(...)`, or use explicit pattern matching.
 2. **No `todo!()` or `unimplemented!()`** (`ast-grep`: `rust/no-todo-macro`): Complete the implementation or return a typed error.
 3. **Typed Error Design**: Use `thiserror` for structured library/domain errors; reserve `anyhow` or `eyre` for binary entrypoints.
 4. **`unsafe` Discipline**: Every `unsafe` block must carry an immediate `// SAFETY: ...` comment proving the invariants upheld.

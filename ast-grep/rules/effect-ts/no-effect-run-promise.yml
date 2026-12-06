@@ -1,0 +1,18 @@
+id: effect/no-effect-run-promise
+language: TypeScript
+severity: warning
+ignores:
+  - "**/index.ts"
+  - "**/main.ts"
+  - "**/cli/**"
+  - "**/*.test.ts"
+  - "**/*.spec.ts"
+  - ".opencode/**"
+  - ".pi/**"
+  - ".rules/**"
+message: Avoid executing Effects manually with `Effect.run*` outside application entrypoints or tests. Compose effects with `Effect.gen` / `Layer` and run via `BunRuntime.runMain`.
+rule:
+  any:
+    - pattern: Effect.runPromise($$$ARGS)
+    - pattern: Effect.runSync($$$ARGS)
+    - pattern: Effect.runPromiseExit($$$ARGS)

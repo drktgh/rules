@@ -1,0 +1,7 @@
+id: ts/no-debugger
+valid:
+  - "function run(x: number): number { return x + 1; }"
+  - "const debug = true;"
+invalid:
+  - "function run(): void { debugger; }"
+  - "debugger;"
