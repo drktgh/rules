@@ -1,0 +1,6 @@
+id: rust/no-dbg-macro
+language: Rust
+severity: error
+message: Avoid `dbg!(...)`. Use `tracing::debug!` for structured diagnostics.
+rule:
+  pattern: dbg!($$$ARGS)

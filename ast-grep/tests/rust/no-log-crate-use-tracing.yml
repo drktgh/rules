@@ -1,0 +1,16 @@
+id: rust/no-log-crate-use-tracing
+valid:
+  - |
+    fn run() {
+        tracing::info!("running");
+        tracing::warn!("low memory");
+    }
+invalid:
+  - |
+    fn run() {
+        log::info!("running");
+    }
+  - |
+    fn err() {
+        log::error!("failed");
+    }

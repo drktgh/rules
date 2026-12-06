@@ -1,0 +1,15 @@
+id: rust/no-todo-macro
+valid:
+  - |
+    fn compute(x: i32) -> i32 {
+        x + 1
+    }
+invalid:
+  - |
+    fn compute(_x: i32) -> i32 {
+        todo!("implement later")
+    }
+  - |
+    fn fallback() {
+        unimplemented!();
+    }

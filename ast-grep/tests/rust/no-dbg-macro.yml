@@ -1,0 +1,11 @@
+id: rust/no-dbg-macro
+valid:
+  - |
+    fn inspect(val: i32) {
+        tracing::debug!(val, "inspecting value");
+    }
+invalid:
+  - |
+    fn inspect(val: i32) {
+        dbg!(val);
+    }

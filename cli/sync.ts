@@ -1,0 +1,497 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import {
+  type RuleDocRef,
+  STACKS,
+  type StackId,
+  resolveStacks,
+} from "./stacks.ts";
+
+export const MANIFEST_FILENAME = ".rules.json";
+const AGENTS_FILENAME = "AGENTS.md";
+const MANAGED_START = "<!-- drktgh/rules:start -->";
+const MANAGED_END = "<!-- drktgh/rules:end -->";
+
+export interface RulesManifest {
+  readonly schemaVersion: 1;
+  readonly source: "drktgh/rules";
+  readonly stacks: readonly StackId[];
+  readonly hooks: boolean;
+  readonly ci: boolean;
+  readonly templates: boolean;
+  readonly files: readonly string[];
+}
+
+export interface SyncOptions {
+  readonly repoRoot: string;
+  readonly targetDir: string;
+  readonly stacks: readonly string[];
+  readonly hooks: boolean;
+  readonly ci: boolean;
+  readonly templates: boolean;
+  readonly force: boolean;
+  readonly dryRun: boolean;
+}
+
+export interface PlannedWrite {
+  readonly targetRelPath: string;
+  readonly sourceRelPath?: string;
+  readonly action: "create" | "update" | "unchanged" | "skip-existing";
+}
+
+export interface SyncResult {
+  readonly manifest: RulesManifest;
+  readonly operations: readonly PlannedWrite[];
+  readonly removedFiles: readonly string[];
+  readonly configuredGitHooksPath: boolean;
+}
+
+export type FileStatus = "up-to-date" | "modified" | "missing" | "generated";
+
+export interface StatusEntry {
+  readonly file: string;
+  readonly status: FileStatus;
+}
+
+export interface StatusResult {
+  readonly manifest: RulesManifest;
+  readonly entries: readonly StatusEntry[];
+}
+
+function readManifestIfExists(targetDir: string): RulesManifest | undefined {
+  const manifestPath = path.join(targetDir, MANIFEST_FILENAME);
+  if (!fs.existsSync(manifestPath)) {
+    return undefined;
+  }
+  const raw = fs.readFileSync(manifestPath, "utf8");
+  const parsed: unknown = JSON.parse(raw);
+  if (typeof parsed !== "object" || parsed === null) {
+    throw new Error(`Invalid manifest in ${manifestPath}`);
+  }
+  const obj = parsed as Record<string, unknown>;
+  const rawStacks = Array.isArray(obj["stacks"]) ? obj["stacks"] : [];
+  const stackNames = rawStacks.filter(
+    (item): item is string => typeof item === "string",
+  );
+  const rawFiles = Array.isArray(obj["files"]) ? obj["files"] : [];
+  const files = rawFiles.filter(
+    (item): item is string => typeof item === "string",
+  );
+
+  return {
+    schemaVersion: 1,
+    source: "drktgh/rules",
+    stacks: resolveStacks(stackNames),
+    hooks: typeof obj["hooks"] === "boolean" ? obj["hooks"] : true,
+    ci: typeof obj["ci"] === "boolean" ? obj["ci"] : true,
+    templates: typeof obj["templates"] === "boolean" ? obj["templates"] : false,
+    files,
+  };
+}
+
+export function loadTargetManifest(targetDir: string): RulesManifest {
+  const manifest = readManifestIfExists(targetDir);
+  if (manifest === undefined) {
+    throw new Error(
+      `No ${MANIFEST_FILENAME} found in ${targetDir}. Run "rules init" first.`,
+    );
+  }
+  return manifest;
+}
+
+function buildAgentsManagedBlock(
+  stacks: readonly StackId[],
+  ruleDocs: readonly RuleDocRef[],
+  hasAstGrep: boolean,
+): string {
+  const lines: string[] = [
+    MANAGED_START,
+    "## Engineering Standards (`drktgh/rules`)",
+    "",
+    `Active stacks: \`${stacks.join("`, `")}\``,
+    "",
+    "Follow the rules in the synced files below:",
+    "",
+  ];
+
+  for (const doc of ruleDocs) {
+    lines.push(`- [${doc.title}](${doc.target}): ${doc.summary}`);
+  }
+
+  if (hasAstGrep) {
+    lines.push(
+      "",
+      "Run static AST checks before committing: `ast-grep scan --error`.",
+    );
+  }
+
+  lines.push(MANAGED_END);
+  return lines.join("\n");
+}
+
+function renderAgentsFile(
+  existingContent: string | undefined,
+  managedBlock: string,
+): string {
+  if (existingContent === undefined) {
+    return `# Agent Instructions\n\n${managedBlock}\n`;
+  }
+
+  const startIdx = existingContent.indexOf(MANAGED_START);
+  const endIdx = existingContent.indexOf(MANAGED_END);
+
+  if (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
+    const before = existingContent.slice(0, startIdx);
+    const after = existingContent.slice(endIdx + MANAGED_END.length);
+    return `${before}${managedBlock}${after}`;
+  }
+
+  const trimmed = existingContent.trimEnd();
+  return trimmed.length === 0
+    ? `${managedBlock}\n`
+    : `${trimmed}\n\n${managedBlock}\n`;
+}
+
+function buildSgConfigContent(astDirs: readonly string[]): string {
+  const lines = ["ruleDirs:"];
+  for (const dir of astDirs) {
+    lines.push(`  - .ast-grep/rules/${dir}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function writeTextFile(
+  targetDir: string,
+  relPath: string,
+  content: string,
+  options: {
+    readonly dryRun: boolean;
+    readonly mode?: number;
+    readonly sourceRelPath?: string;
+    readonly skipIfExists?: boolean;
+  },
+): PlannedWrite {
+  const absPath = path.join(targetDir, relPath);
+  const exists = fs.existsSync(absPath);
+
+  if (exists && options.skipIfExists === true) {
+    return options.sourceRelPath !== undefined
+      ? {
+          targetRelPath: relPath,
+          sourceRelPath: options.sourceRelPath,
+          action: "skip-existing",
+        }
+      : {
+          targetRelPath: relPath,
+          action: "skip-existing",
+        };
+  }
+
+  const currentContent = exists ? fs.readFileSync(absPath, "utf8") : undefined;
+  const action: PlannedWrite["action"] =
+    currentContent === undefined
+      ? "create"
+      : currentContent === content
+        ? "unchanged"
+        : "update";
+
+  if (!options.dryRun && action !== "unchanged") {
+    fs.mkdirSync(path.dirname(absPath), { recursive: true });
+    fs.writeFileSync(absPath, content, "utf8");
+    if (options.mode !== undefined) {
+      fs.chmodSync(absPath, options.mode);
+    }
+  } else if (!options.dryRun && options.mode !== undefined && exists) {
+    fs.chmodSync(absPath, options.mode);
+  }
+
+  return options.sourceRelPath !== undefined
+    ? {
+        targetRelPath: relPath,
+        sourceRelPath: options.sourceRelPath,
+        action,
+      }
+    : {
+        targetRelPath: relPath,
+        action,
+      };
+}
+
+function removeEmptyParentDirs(startDir: string, stopDir: string): void {
+  let current = startDir;
+  while (current !== stopDir && current.startsWith(stopDir + path.sep)) {
+    if (!fs.existsSync(current)) {
+      break;
+    }
+    const entries = fs.readdirSync(current);
+    if (entries.length > 0) {
+      break;
+    }
+    fs.rmdirSync(current);
+    current = path.dirname(current);
+  }
+}
+
+/**
+ * Syncs selected engineering standards, AST rules, hooks, CI workflow, and
+ * `AGENTS.md` managed block into `targetDir`.
+ */
+export function syncTarget(options: SyncOptions): SyncResult {
+  const resolvedStacks = resolveStacks(options.stacks);
+  const previousManifest = readManifestIfExists(options.targetDir);
+
+  const operations: PlannedWrite[] = [];
+  const managedFiles: string[] = [];
+  const ruleDocs: RuleDocRef[] = [];
+  const astDirs: string[] = [];
+
+  for (const stackId of resolvedStacks) {
+    const stack = STACKS[stackId];
+
+    for (const doc of stack.ruleDocs) {
+      ruleDocs.push(doc);
+      const srcPath = path.join(options.repoRoot, doc.source);
+      const content = fs.readFileSync(srcPath, "utf8");
+      operations.push(
+        writeTextFile(options.targetDir, doc.target, content, {
+          dryRun: options.dryRun,
+          sourceRelPath: doc.source,
+        }),
+      );
+      managedFiles.push(doc.target);
+    }
+
+    if (stack.astGrepDir !== undefined) {
+      astDirs.push(stack.astGrepDir);
+      const srcDir = path.join(
+        options.repoRoot,
+        "ast-grep",
+        "rules",
+        stack.astGrepDir,
+      );
+      const entries = fs
+        .readdirSync(srcDir)
+        .filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"))
+        .sort();
+
+      for (const fileName of entries) {
+        const srcRel = path.posix.join(
+          "ast-grep",
+          "rules",
+          stack.astGrepDir,
+          fileName,
+        );
+        const dstRel = path.posix.join(
+          ".ast-grep",
+          "rules",
+          stack.astGrepDir,
+          fileName,
+        );
+        const content = fs.readFileSync(
+          path.join(options.repoRoot, srcRel),
+          "utf8",
+        );
+        operations.push(
+          writeTextFile(options.targetDir, dstRel, content, {
+            dryRun: options.dryRun,
+            sourceRelPath: srcRel,
+          }),
+        );
+        managedFiles.push(dstRel);
+      }
+    }
+
+    if (options.templates) {
+      for (const tpl of stack.templates) {
+        const content = fs.readFileSync(
+          path.join(options.repoRoot, tpl.source),
+          "utf8",
+        );
+        operations.push(
+          writeTextFile(options.targetDir, tpl.target, content, {
+            dryRun: options.dryRun,
+            sourceRelPath: tpl.source,
+            skipIfExists: !options.force,
+          }),
+        );
+      }
+    }
+  }
+
+  if (astDirs.length > 0) {
+    const sgContent = buildSgConfigContent(astDirs);
+    operations.push(
+      writeTextFile(options.targetDir, "sgconfig.yml", sgContent, {
+        dryRun: options.dryRun,
+      }),
+    );
+    managedFiles.push("sgconfig.yml");
+  }
+
+  if (options.hooks) {
+    for (const hookName of ["commit-msg", "pre-commit"] as const) {
+      const srcRel = `.githooks/${hookName}`;
+      const content = fs.readFileSync(
+        path.join(options.repoRoot, srcRel),
+        "utf8",
+      );
+      operations.push(
+        writeTextFile(options.targetDir, srcRel, content, {
+          dryRun: options.dryRun,
+          mode: 0o755,
+          sourceRelPath: srcRel,
+        }),
+      );
+      managedFiles.push(srcRel);
+    }
+  }
+
+  if (options.ci) {
+    const srcRel = "templates/github/workflows/rules-governance.yml";
+    const dstRel = ".github/workflows/rules-governance.yml";
+    const content = fs.readFileSync(
+      path.join(options.repoRoot, srcRel),
+      "utf8",
+    );
+    operations.push(
+      writeTextFile(options.targetDir, dstRel, content, {
+        dryRun: options.dryRun,
+        sourceRelPath: srcRel,
+      }),
+    );
+    managedFiles.push(dstRel);
+  }
+
+  const agentsPath = path.join(options.targetDir, AGENTS_FILENAME);
+  const existingAgents = fs.existsSync(agentsPath)
+    ? fs.readFileSync(agentsPath, "utf8")
+    : undefined;
+  const managedBlock = buildAgentsManagedBlock(
+    resolvedStacks,
+    ruleDocs,
+    astDirs.length > 0,
+  );
+  const renderedAgents = renderAgentsFile(existingAgents, managedBlock);
+  operations.push(
+    writeTextFile(options.targetDir, AGENTS_FILENAME, renderedAgents, {
+      dryRun: options.dryRun,
+    }),
+  );
+
+  const uniqueManagedFiles = [...new Set(managedFiles)].sort();
+  const nextSet = new Set(uniqueManagedFiles);
+  const removedFiles: string[] = [];
+
+  if (previousManifest !== undefined) {
+    for (const prevFile of previousManifest.files) {
+      if (!nextSet.has(prevFile)) {
+        removedFiles.push(prevFile);
+        if (!options.dryRun) {
+          const absPrev = path.join(options.targetDir, prevFile);
+          if (fs.existsSync(absPrev)) {
+            fs.unlinkSync(absPrev);
+            removeEmptyParentDirs(path.dirname(absPrev), options.targetDir);
+          }
+        }
+      }
+    }
+  }
+
+  const manifest: RulesManifest = {
+    schemaVersion: 1,
+    source: "drktgh/rules",
+    stacks: resolvedStacks,
+    hooks: options.hooks,
+    ci: options.ci,
+    templates: options.templates,
+    files: uniqueManagedFiles,
+  };
+
+  if (!options.dryRun) {
+    fs.mkdirSync(options.targetDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(options.targetDir, MANIFEST_FILENAME),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+      "utf8",
+    );
+  }
+
+  let configuredGitHooksPath = false;
+  if (
+    options.hooks &&
+    !options.dryRun &&
+    fs.existsSync(path.join(options.targetDir, ".git"))
+  ) {
+    const res = spawnSync(
+      "git",
+      ["-C", options.targetDir, "config", "core.hooksPath", ".githooks"],
+      { encoding: "utf8" },
+    );
+    configuredGitHooksPath = res.status === 0;
+  }
+
+  return {
+    manifest,
+    operations,
+    removedFiles,
+    configuredGitHooksPath,
+  };
+}
+
+function resolveSourceRelForManagedFile(targetRel: string): string | undefined {
+  if (targetRel.startsWith(".rules/")) {
+    return `rules/${targetRel.slice(".rules/".length)}`;
+  }
+  if (targetRel.startsWith(".ast-grep/rules/")) {
+    return `ast-grep/rules/${targetRel.slice(".ast-grep/rules/".length)}`;
+  }
+  if (targetRel.startsWith(".githooks/")) {
+    return targetRel;
+  }
+  if (targetRel === ".github/workflows/rules-governance.yml") {
+    return "templates/github/workflows/rules-governance.yml";
+  }
+  return undefined;
+}
+
+/**
+ * Compares managed files recorded in `.rules.json` against the source files in
+ * `repoRoot` and reports drift or missing files.
+ */
+export function checkStatus(
+  targetDir: string,
+  repoRoot: string,
+): StatusResult {
+  const manifest = loadTargetManifest(targetDir);
+  const entries: StatusEntry[] = [];
+
+  for (const relFile of manifest.files) {
+    const absTarget = path.join(targetDir, relFile);
+    if (!fs.existsSync(absTarget)) {
+      entries.push({ file: relFile, status: "missing" });
+      continue;
+    }
+
+    const sourceRel = resolveSourceRelForManagedFile(relFile);
+    if (sourceRel === undefined) {
+      entries.push({ file: relFile, status: "generated" });
+      continue;
+    }
+
+    const absSource = path.join(repoRoot, sourceRel);
+    if (!fs.existsSync(absSource)) {
+      entries.push({ file: relFile, status: "modified" });
+      continue;
+    }
+
+    const targetContent = fs.readFileSync(absTarget, "utf8");
+    const sourceContent = fs.readFileSync(absSource, "utf8");
+    entries.push({
+      file: relFile,
+      status: targetContent === sourceContent ? "up-to-date" : "modified",
+    });
+  }
+
+  return { manifest, entries };
+}

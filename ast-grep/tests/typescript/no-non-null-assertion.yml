@@ -1,0 +1,8 @@
+id: ts/no-non-null-assertion
+valid:
+  - "const ok = !flag;"
+  - "const v = map.get('a') ?? 'default';"
+  - "if (val !== undefined) { use(val); }"
+invalid:
+  - "const v = map.get('a')!;"
+  - "const len = item!.name.length;"

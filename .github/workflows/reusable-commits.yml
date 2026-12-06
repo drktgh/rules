@@ -1,0 +1,81 @@
+name: Reusable Conventional Commits Check
+
+on:
+  workflow_call:
+
+jobs:
+  validate-commits:
+    name: Validate Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate PR title and commits
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -eu
+
+          PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+
+          check_subject() {
+            subject="$1"
+            label="$2"
+            case "$subject" in
+              "Merge "*|"Revert "*) return 0 ;;
+            esac
+            if ! printf '%s\n' "$subject" | grep -Eq "$PATTERN"; then
+              echo "error: invalid $label: '$subject'" >&2
+              return 1
+            fi
+            case "$subject" in
+              *.)
+                echo "error: $label must not end with a period: '$subject'" >&2
+                return 1
+                ;;
+            esac
+          }
+
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_target" ]; then
+            check_subject "$PR_TITLE" "pull request title"
+            RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
+          elif [ -n "${PUSH_BEFORE:-}" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="${PUSH_BEFORE}..${GITHUB_SHA}"
+          else
+            RANGE="${GITHUB_SHA}"
+          fi
+
+          if [ "$RANGE" = "$GITHUB_SHA" ]; then
+            SUBJECTS="$(git log -1 --format=%s "$GITHUB_SHA")"
+          else
+            SUBJECTS="$(git log --format=%s "$RANGE")"
+          fi
+
+          if [ -z "$SUBJECTS" ]; then
+            echo "No commits to validate in range $RANGE."
+            exit 0
+          fi
+
+          FAILED=0
+          OLD_IFS="$IFS"
+          IFS='
+          '
+          for subj in $SUBJECTS; do
+            if ! check_subject "$subj" "commit message"; then
+              FAILED=1
+            fi
+          done
+          IFS="$OLD_IFS"
+
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
+          echo "All commit subjects passed Conventional Commits validation."

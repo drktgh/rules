@@ -1,0 +1,14 @@
+name: Rules Governance
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+jobs:
+  commits:
+    uses: drktgh/rules/.github/workflows/reusable-commits.yml@main
+
+  ast-grep:
+    uses: drktgh/rules/.github/workflows/reusable-ast-grep.yml@main

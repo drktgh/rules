@@ -1,0 +1,6 @@
+id: effect/no-raw-throw
+language: TypeScript
+severity: error
+message: Avoid raw `throw` in Effect-TS code. Use `Effect.fail(new MyTaggedError(...))` or `Effect.die(...)`.
+rule:
+  kind: throw_statement

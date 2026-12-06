@@ -1,0 +1,48 @@
+# GitButler (`but`) Workflow Rules
+
+Use GitButler CLI (`but` 0.23+) as the primary version-control interface in every repository initialized with GitButler.
+
+## Required `but` Commands
+
+Prefer `but` for all workspace, branching, committing, history editing, and remote synchronization tasks:
+
+- Inspect state and diffs: `but status`, `but diff`, `but show <id>`
+- Branch & stack management: `but branch`, `but apply`, `but unapply`, `but clean`
+- Committing & rewriting: `but commit -m "<msg>"`, `but amend`, `but absorb`, `but squash`, `but split`, `but move`, `but reword`, `but uncommit`
+- Recovery: `but oplog`, `but undo`, `but redo`
+- Remote & PR operations: `but pull`, `but push`, `but pr`
+- Machine-readable output for agents: pass `--json` (and `--status-after` on mutations when subsequent steps need updated CLI IDs; see `but help cli-ids`).
+
+## Banned `git` Write Commands
+
+Do **not** use raw `git` commands that mutate branches, index, commits, or remotes inside a GitButler-managed workspace:
+
+- `git add`
+- `git commit`
+- `git checkout`
+- `git switch`
+- `git branch` (creating, deleting, or renaming branches)
+- `git merge`
+- `git rebase`
+- `git reset`
+- `git stash`
+- `git push`
+- `git pull`
+
+If a repository is not yet initialized with GitButler, initialize it with `but init` (or use `but` once initialized).
+
+## Banned Hook-Bypass Flags
+
+Never bypass `pre-commit` or `commit-msg` hooks:
+
+- Never pass `--no-hooks` or `--no-verify` to `but commit` or `git commit`.
+
+## Allowed Read-Only `git` Commands
+
+Read-only `git` inspection commands are permitted when `but` does not provide the needed view:
+
+- `git log`
+- `git blame`
+- `git show`
+- `git rev-parse`
+- `git config --get`

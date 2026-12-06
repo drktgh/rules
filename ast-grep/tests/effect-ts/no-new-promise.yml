@@ -1,0 +1,7 @@
+id: effect/no-new-promise
+valid:
+  - "const eff = Effect.async((resume) => { resume(Effect.succeed(1)); });"
+  - "const eff2 = Effect.tryPromise(() => fetch(url));"
+invalid:
+  - "const p = new Promise((resolve) => resolve(1));"
+  - "return new Promise((_res, rej) => rej(err));"

@@ -1,0 +1,8 @@
+id: ts/no-console-log
+valid:
+  - "process.stdout.write('ok\\n');"
+  - "logger.info('ready');"
+  - "console.error('fatal');"
+invalid:
+  - "console.log('debug');"
+  - "console.debug(user);"

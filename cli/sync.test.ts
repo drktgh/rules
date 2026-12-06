@@ -1,0 +1,212 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { resolveStacks } from "./stacks.ts";
+import { checkStatus, syncTarget } from "./sync.ts";
+
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+const tempDirs: string[] = [];
+
+function createTempDir(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rules-cli-test-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0, tempDirs.length)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("resolveStacks", () => {
+  test("always includes core and expands effect dependency on ts", () => {
+    expect(resolveStacks(["effect"])).toEqual(["core", "ts", "effect"]);
+  });
+
+  test("deduplicates and returns canonical stack order", () => {
+    expect(resolveStacks(["rust", "ts", "core", "rust"])).toEqual([
+      "core",
+      "ts",
+      "rust",
+    ]);
+  });
+
+  test("rejects unknown stack identifiers", () => {
+    expect(() => resolveStacks(["python"])).toThrow('Unknown stack "python"');
+  });
+});
+
+describe("syncTarget and checkStatus", () => {
+  test("init copies rules, ast-grep rules, sgconfig, hooks, CI, AGENTS.md, and manifest", () => {
+    const target = createTempDir();
+
+    const result = syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts", "effect"],
+      hooks: true,
+      ci: true,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    expect(result.manifest.stacks).toEqual(["core", "ts", "effect"]);
+    expect(
+      fs.existsSync(path.join(target, ".rules/core/git-butler.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".rules/typescript/rules.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".rules/effect-ts/rules.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(target, ".ast-grep/rules/effect-ts/no-raw-throw.yml"),
+      ),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(target, "sgconfig.yml"))).toBe(true);
+    expect(fs.existsSync(path.join(target, ".githooks/commit-msg"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".github/workflows/rules-governance.yml")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(target, ".rules.json"))).toBe(true);
+
+    const sgConfig = fs.readFileSync(path.join(target, "sgconfig.yml"), "utf8");
+    expect(sgConfig).toContain(".ast-grep/rules/typescript");
+    expect(sgConfig).toContain(".ast-grep/rules/effect-ts");
+
+    const status = checkStatus(target, REPO_ROOT);
+    const nonUpToDate = status.entries.filter(
+      (e) => e.status !== "up-to-date" && e.status !== "generated",
+    );
+    expect(nonUpToDate).toEqual([]);
+  });
+
+  test("preserves user content in AGENTS.md across re-syncs", () => {
+    const target = createTempDir();
+    fs.writeFileSync(
+      path.join(target, "AGENTS.md"),
+      "# My App\n\nCustom project notes.\n",
+      "utf8",
+    );
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["go"],
+      hooks: false,
+      ci: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    const first = fs.readFileSync(path.join(target, "AGENTS.md"), "utf8");
+    expect(first).toContain("Custom project notes.");
+    expect(first).toContain("Go Rules");
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["rust"],
+      hooks: false,
+      ci: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    const second = fs.readFileSync(path.join(target, "AGENTS.md"), "utf8");
+    expect(second).toContain("Custom project notes.");
+    expect(second).toContain("Rust Rules");
+    expect(second).not.toContain("Go Rules");
+  });
+
+  test("removes stale managed files when a stack is removed", () => {
+    const target = createTempDir();
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["go", "rust"],
+      hooks: false,
+      ci: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    expect(
+      fs.existsSync(path.join(target, ".ast-grep/rules/golang/no-panic.yml")),
+    ).toBe(true);
+
+    const resync = syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["rust"],
+      hooks: false,
+      ci: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    expect(resync.removedFiles).toContain(".rules/golang/rules.md");
+    expect(
+      fs.existsSync(path.join(target, ".ast-grep/rules/golang/no-panic.yml")),
+    ).toBe(false);
+    expect(
+      fs.existsSync(path.join(target, ".ast-grep/rules/rust/no-unwrap.yml")),
+    ).toBe(true);
+  });
+
+  test("checkStatus detects modified and missing managed files", () => {
+    const target = createTempDir();
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts"],
+      hooks: false,
+      ci: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    fs.appendFileSync(
+      path.join(target, ".rules/typescript/rules.md"),
+      "\n# drift\n",
+      "utf8",
+    );
+    fs.unlinkSync(path.join(target, ".rules/core/ci.md"));
+
+    const status = checkStatus(target, REPO_ROOT);
+    const byFile = new Map(status.entries.map((e) => [e.file, e.status]));
+
+    expect(byFile.get(".rules/typescript/rules.md")).toBe("modified");
+    expect(byFile.get(".rules/core/ci.md")).toBe("missing");
+  });
+
+  test("dryRun makes zero filesystem changes", () => {
+    const target = createTempDir();
+
+    const result = syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts", "effect"],
+      hooks: true,
+      ci: true,
+      templates: true,
+      force: false,
+      dryRun: true,
+    });
+
+    expect(result.operations.length).toBeGreaterThan(0);
+    expect(fs.readdirSync(target)).toEqual([]);
+  });
+});

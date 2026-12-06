@@ -1,0 +1,11 @@
+id: go/no-context-todo
+valid:
+  - |
+    func fetch(ctx context.Context) error {
+        return doReq(ctx)
+    }
+invalid:
+  - |
+    func fetch() error {
+        return doReq(context.TODO())
+    }

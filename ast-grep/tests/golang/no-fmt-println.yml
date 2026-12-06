@@ -1,0 +1,23 @@
+id: go/no-fmt-println
+valid:
+  - |
+    func serve(logger *slog.Logger) {
+        logger.Info("listening", "addr", ":8080")
+    }
+  - |
+    func format() string {
+        return fmt.Sprintf("%s:%d", "localhost", 8080)
+    }
+invalid:
+  - |
+    func serve() {
+        fmt.Println("listening")
+    }
+  - |
+    func debug(v int) {
+        fmt.Printf("val=%d\n", v)
+    }
+  - |
+    func raw() {
+        fmt.Print("hello")
+    }

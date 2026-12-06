@@ -1,0 +1,20 @@
+id: rust/no-unwrap
+valid:
+  - |
+    fn parse(s: &str) -> Result<i32, std::num::ParseIntError> {
+        let n = s.parse::<i32>()?;
+        Ok(n)
+    }
+  - |
+    fn get_or(opt: Option<i32>) -> i32 {
+        opt.unwrap_or(0)
+    }
+invalid:
+  - |
+    fn parse_bad(s: &str) -> i32 {
+        s.parse::<i32>().unwrap()
+    }
+  - |
+    fn get_bad(opt: Option<i32>) -> i32 {
+        opt.unwrap()
+    }

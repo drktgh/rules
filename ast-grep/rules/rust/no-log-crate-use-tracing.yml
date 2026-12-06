@@ -1,0 +1,11 @@
+id: rust/no-log-crate-use-tracing
+language: Rust
+severity: error
+message: Use `tracing::*` macros instead of `log::*` macros.
+rule:
+  any:
+    - pattern: log::trace!($$$ARGS)
+    - pattern: log::debug!($$$ARGS)
+    - pattern: log::info!($$$ARGS)
+    - pattern: log::warn!($$$ARGS)
+    - pattern: log::error!($$$ARGS)

@@ -1,0 +1,16 @@
+id: rust/no-println-use-tracing
+valid:
+  - |
+    fn start() {
+        tracing::info!("server started");
+        tracing::error!("connection lost");
+    }
+invalid:
+  - |
+    fn start() {
+        println!("server started");
+    }
+  - |
+    fn fail() {
+        eprintln!("connection lost");
+    }

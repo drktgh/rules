@@ -1,0 +1,9 @@
+id: ts/no-explicit-any
+valid:
+  - const any = 1;
+  - "function parse(input: unknown): string { return String(input); }"
+  - "const items: readonly string[] = [];"
+invalid:
+  - "const x: any = 1;"
+  - "function f(x: any): void {}"
+  - "type Bag = Record<string, any>;"

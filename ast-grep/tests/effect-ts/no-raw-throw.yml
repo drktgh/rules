@@ -1,0 +1,7 @@
+id: effect/no-raw-throw
+valid:
+  - "const eff = Effect.fail(new NotFoundError({ id }));"
+  - "const die = Effect.dieMessage('unreachable');"
+invalid:
+  - "throw new Error('boom');"
+  - "if (!ok) { throw 'bad'; }"

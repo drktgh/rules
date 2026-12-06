@@ -1,0 +1,13 @@
+id: rust/no-println-use-tracing
+language: Rust
+severity: error
+ignores:
+  - "**/tests/**"
+  - "**/examples/**"
+  - "**/benches/**"
+  - "**/build.rs"
+message: Avoid `println!`/`eprintln!` in production code. Use `tracing::info!` / `tracing::error!`.
+rule:
+  any:
+    - pattern: println!($$$ARGS)
+    - pattern: eprintln!($$$ARGS)

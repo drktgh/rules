@@ -1,0 +1,18 @@
+{
+  "name": "@drktgh/rules",
+  "version": "0.1.0",
+  "private": false,
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "rules": "./cli/index.ts"
+  },
+  "scripts": {
+    "rules": "bun run cli/index.ts",
+    "test": "bun test",
+    "typecheck": "bunx tsc --noEmit",
+    "ast:test": "ast-grep test -c ast-grep/sgconfig.yml --skip-snapshot-tests",
+    "ast:scan": "ast-grep scan --error",
+    "check": "bun run typecheck && bun test && bun run ast:test && bun run ast:scan"
+  }
+}

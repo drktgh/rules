@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  commits:
+    uses: ./.github/workflows/reusable-commits.yml
+
+  ast-grep:
+    name: Test and Scan ast-grep Rules
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install @ast-grep/cli
+        run: bun add -g @ast-grep/cli@0.51.1
+
+      - name: Run ast-grep rule tests
+        run: bun run ast:test
+
+      - name: Scan repository with ast-grep
+        run: bun run ast:scan
+
+  cli-tests:
+    name: CLI Tests and Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Run unit tests
+        run: bun test
+
+      - name: Verify CLI bundle check
+        run: bun build cli/index.ts --target=bun --outdir=/tmp/rules-build-check

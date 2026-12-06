@@ -1,0 +1,40 @@
+# Effect-TS Rules
+
+These rules extend [TypeScript Rules](../typescript/rules.md) for projects using **Effect** (targeting the Effect v3 ecosystem; for Effect v4 / `effect-smol`, also consult [effect-smol LLMS.md](https://github.com/Effect-TS/effect-smol/blob/main/LLMS.md)).
+
+## Official References & IDE Tooling
+
+Before guessing Effect APIs or combinator signatures, consult the official LLM-ready resources and tooling:
+
+- **Effect Solutions**: Check idiomatic patterns via CLI:
+  - `bunx effect-solutions list`
+  - `bunx effect-solutions show <topic>`
+  - Web: [https://www.effect.solutions](https://www.effect.solutions)
+- **Effect Official Documentation (`llms.txt`)**:
+  - Topic index: [https://effect.website/llms.txt](https://effect.website/llms.txt)
+  - Full context: [https://effect.website/llms-full.txt](https://effect.website/llms-full.txt)
+- **Effect Language Service (`@effect/language-service`)**:
+  - Must be configured in `tsconfig.json` under `compilerOptions.plugins` (`{ "name": "@effect/language-service" }`) and the editor must use the workspace TypeScript version.
+  - It catches floating/unyielded `Effect` values, missing `R` requirements, and invalid generator usage.
+
+## Mandatory Idioms
+
+1. **`Effect.gen` and `Effect.fn`**:
+   - Use `Effect.gen(function* () { ... })` and `Effect.fn` for sequential workflows instead of deeply nested `.pipe(...)` chains.
+   - Always `yield*` effects inside `Effect.gen`; never leave floating `Effect` values.
+2. **Avoid tacit (point-free) usage**:
+   - Write `Effect.map((x) => fn(x))` instead of `Effect.map(fn)` and avoid point-free `flow(...)` over overloaded functions.
+   - Point-free style frequently erases generic type parameters across TypeScript overloads and obscures stack traces.
+3. **Structured Error Handling (`Schema.TaggedError` / `Data.TaggedError`)**:
+   - Model expected domain errors with `Schema.TaggedError` (or `Data.TaggedError`).
+   - **Banned** (`ast-grep`): raw `throw` (`effect/no-raw-throw`), `try`/`catch` (`effect/no-try-catch`), and `new Promise(...)` (`effect/no-new-promise`).
+   - Wrap synchronous/async foreign boundaries with `Effect.try`, `Effect.tryPromise`, or `Effect.async`, and handle errors via `Effect.catchTag` / `Effect.catchAll`.
+4. **Services & Dependency Injection (`Context.Service` & `Layer`)**:
+   - Define services using `Context.Service` (or `Effect.Service`) with `readonly` methods.
+   - Keep individual service method signatures free of leaked requirements (`R = never`); compose dependencies cleanly through `Layer`.
+5. **Data Modeling (`effect/Schema`)**:
+   - Use `Schema` (from `effect`) for validation, branded types, variants, and JSON codecs instead of third-party validators (e.g., Zod).
+6. **Application Entrypoints (`runMain`)**:
+   - Execute top-level programs with `BunRuntime.runMain(program)` (or `NodeRuntime.runMain(program)`) so `SIGINT`/interruption and resource finalization work cleanly.
+7. **Testing**:
+   - Use `@effect/vitest` (or Bun tests backed by a managed `ManagedRuntime` and `TestClock`) instead of mocking internals ad-hoc.

@@ -1,0 +1,24 @@
+#!/usr/bin/env sh
+set -eu
+
+if [ ! -f "sgconfig.yml" ]; then
+  exit 0
+fi
+
+AST_GREP_BIN=""
+if command -v ast-grep >/dev/null 2>&1; then
+  AST_GREP_BIN="ast-grep"
+elif command -v sg >/dev/null 2>&1; then
+  AST_GREP_BIN="sg"
+fi
+
+if [ -z "$AST_GREP_BIN" ]; then
+  if [ "${RULES_REQUIRE_AST_GREP:-0}" = "1" ]; then
+    echo "error: ast-grep is required by RULES_REQUIRE_AST_GREP=1. Install via: bun add -g @ast-grep/cli" >&2
+    exit 1
+  fi
+  echo "warning: ast-grep not found on PATH; skipping pre-commit AST scan (install: bun add -g @ast-grep/cli)" >&2
+  exit 0
+fi
+
+"$AST_GREP_BIN" scan --error

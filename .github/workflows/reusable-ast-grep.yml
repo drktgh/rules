@@ -1,0 +1,31 @@
+name: Reusable ast-grep Scan
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: Path to ast-grep config file
+        required: false
+        type: string
+        default: sgconfig.yml
+      ast-grep-version:
+        description: Version of @ast-grep/cli to install
+        required: false
+        type: string
+        default: "0.51.1"
+
+jobs:
+  ast-grep-scan:
+    name: ast-grep Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install @ast-grep/cli and scan
+        run: |
+          bun add -g "@ast-grep/cli@${{ inputs.ast-grep-version }}"
+          ast-grep scan -c "${{ inputs.config }}" --error

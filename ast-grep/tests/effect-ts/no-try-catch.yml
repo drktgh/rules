@@ -1,0 +1,7 @@
+id: effect/no-try-catch
+valid:
+  - "const parsed = Effect.try(() => JSON.parse(raw));"
+  - "const fetched = Effect.tryPromise(() => fetch(url));"
+invalid:
+  - "try { doWork(); } catch (err) { handle(err); }"
+  - "try { await run(); } finally { cleanup(); }"

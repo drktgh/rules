@@ -1,0 +1,16 @@
+id: go/no-panic
+valid:
+  - |
+    func load(path string) error {
+        if path == "" {
+            return errors.New("empty path")
+        }
+        return nil
+    }
+invalid:
+  - |
+    func mustLoad(path string) {
+        if path == "" {
+            panic("empty path")
+        }
+    }
