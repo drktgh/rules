@@ -120,6 +120,60 @@ export interface StatusResult {
   readonly entries: readonly StatusEntry[];
 }
 
+function hasPackageDependency(
+  pkgObj: Record<string, unknown>,
+  depName: string,
+): boolean {
+  for (const section of ["dependencies", "devDependencies", "peerDependencies"]) {
+    const group = pkgObj[section];
+    if (
+      typeof group === "object" &&
+      group !== null &&
+      !Array.isArray(group) &&
+      Object.hasOwn(group, depName)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function packageJsonHasEffect(packageJsonPath: string): boolean {
+  try {
+    const raw = fs.readFileSync(packageJsonPath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return false;
+    }
+    return hasPackageDependency(parsed as Record<string, unknown>, "effect");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Inspects a repository root for language/framework manifests and resolves the
+ * corresponding `drktgh/rules` stacks (falling back to `["core"]`).
+ */
+export function detectStacks(targetDir: string): readonly StackId[] {
+  const detected: StackId[] = [];
+  const pkgPath = path.join(targetDir, "package.json");
+  if (fs.existsSync(pkgPath)) {
+    detected.push(packageJsonHasEffect(pkgPath) ? "effect" : "ts");
+  } else if (fs.existsSync(path.join(targetDir, "tsconfig.json"))) {
+    detected.push("ts");
+  }
+
+  if (fs.existsSync(path.join(targetDir, "go.mod"))) {
+    detected.push("go");
+  }
+  if (fs.existsSync(path.join(targetDir, "Cargo.toml"))) {
+    detected.push("rust");
+  }
+
+  return resolveStacks(detected.length > 0 ? detected : ["core"]);
+}
+
 export function readManifestIfExists(targetDir: string): RulesManifest | undefined {
   const manifestPath = path.join(targetDir, MANIFEST_FILENAME);
   if (!fs.existsSync(manifestPath)) {
@@ -228,6 +282,12 @@ function buildAgentsManagedBlock(
   }
 
   lines.push(
+    "",
+    "### Updating & Verifying Standards",
+    "",
+    "- Managed files listed in `.rules.json` are overwritten on sync; keep repo-specific notes outside the `drktgh/rules` markers in `AGENTS.md` and customize `.github/workflows/ci.yml` freely.",
+    "- Pull upstream rule updates: `bunx github:drktgh/rules sync`",
+    "- Verify local & GitHub governance health: `bunx github:drktgh/rules doctor`",
     "",
     "### External Contributors & AI Attribution",
     "",

@@ -1,0 +1,57 @@
+# drktgh/rules
+
+> Reusable engineering standards, AST lint/security rules (`ast-grep`), Git hooks, AI-agent guardrails, community files, and SHA-pinned GitHub Actions workflows.
+
+## Quick Onboarding (Zero-Clone via Bun)
+
+Run these commands inside the target repository:
+
+```sh
+# 1. Auto-detect stacks (package.json/effect, go.mod, Cargo.toml) and install standards non-interactively
+bunx github:drktgh/rules init --yes
+
+# Optionally include starter configs (README, CHANGELOG, release-please, .oxlintrc/.oxfmtrc or biome.json)
+bunx github:drktgh/rules init --templates --yes
+
+# 2. Verify local hooks, tools, and file sync parity
+bunx github:drktgh/rules doctor
+
+# 3. Provision GitHub repo settings, labels, security alerts, and branch/tag rulesets (requires gh auth)
+bunx github:drktgh/rules github apply --repo <owner/name>
+bunx github:drktgh/rules doctor --github --repo <owner/name>
+```
+
+## CLI Flags & Day-2 Maintenance
+
+- Available stacks: `core` (always included), `ts`, `effect` (implies `ts`), `go`, `rust`.
+- Override auto-detection with `--stacks <csv>` (for example `--stacks ts,effect`).
+- Key `init` flags: `--ts-linter <oxlint|biome>`, `--agents <antigravity,claude,codex,opencode,pi|all|none>`, `--no-agents`, `--no-hooks`, `--no-ci`, `--no-github`, `--templates`, `--force`, `--yes`, `--dry-run`.
+- Pull upstream `drktgh/rules` updates in an initialized repo: `bunx github:drktgh/rules sync`
+- Check local drift against `.rules.json`: `bunx github:drktgh/rules status`
+
+## Managed vs. Editable Files
+
+- **Managed (do not edit directly; overwritten on `sync`)**: files recorded in `.rules.json`, including `.rules/`, `.ast-grep/`, `.githooks/`, `.agents/`, `.claude/`, `.opencode/`, `.pi/`, community Markdown/`.github/` templates, `.github/workflows/rules-governance.yml`, and `.github/workflows/release.yml`.
+- **Yours to edit (preserved across `sync`)**: `.github/workflows/ci.yml`, `AGENTS.md` content outside the `<!-- drktgh/rules:start -->` / `<!-- drktgh/rules:end -->` markers, and starter configs copied via `--templates`.
+
+## Reusable GitHub Actions Workflows (CI-Only Mode)
+
+Reference any shared workflow directly via `uses: drktgh/rules/.github/workflows/<file>@main`:
+
+- `reusable-commits.yml` — Conventional Commit titles, subjects (<= 72 chars), and 72-char wrapped bodies
+- `reusable-ast-grep.yml` — `ast-grep scan --error`
+- `reusable-ts.yml` — Bun install, Oxlint+Oxfmt or Biome, `tsc --noEmit`, tests
+- `reusable-go.yml` — `gofmt`, `go vet`, `golangci-lint`, `go test -race`
+- `reusable-rust.yml` — `rustfmt`, `cargo clippy -D warnings`, Cargo tests
+- `reusable-dependency-review.yml` — High/critical vulnerability gate on PRs
+- `reusable-slop-check.yml` — Role-tiered PR slop detection
+- `reusable-pr-labeler.yml` — Auto-labels PRs (`feat`, `fix`, `ci`, `security`, `stack`, etc.) and assigns human PR authors when unassigned
+- `reusable-stack-guard.yml` — Blocks stacked PRs from merging until their non-default parent branch merges into `main`
+- `reusable-release-please.yml` — SemVer release PRs, `CHANGELOG.md`, `vX.Y.Z` tags, GitHub Releases
+- `reusable-attest.yml` — SLSA build provenance attestations (`actions/attest-build-provenance`)
+
+## Core Guardrails Enforced for Agents
+
+- Use GitButler (`but`) when initialized (never raw `git` writes or `git worktree` mutations); use `<type>/<kebab-slug>` branch names and never bypass hooks (`--no-hooks`, `--no-verify`, `-n`).
+- Use Conventional Commits (`<= 72` char first line, no trailing period, blank line, 72-char wrapped why-focused body).
+- Run `ast-grep scan --error` and avoid leaking credentials or committing `.env` / private keys (explicit test fixtures may opt out with `rules:allow-secret`).

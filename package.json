@@ -21,6 +21,7 @@
     "templates",
     ".githooks",
     "README.md",
+    "llms.txt",
     "LICENSE"
   ],
   "bin": {

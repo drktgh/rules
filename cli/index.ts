@@ -9,6 +9,7 @@ import {
   type AgentTarget,
   STACKS,
   STACK_ORDER,
+  type StackId,
   type TsLinter,
   parseAgents,
   parseAgentsChoice,
@@ -18,6 +19,7 @@ import {
 } from "./stacks.ts";
 import {
   checkStatus,
+  detectStacks,
   loadTargetManifest,
   syncTarget,
 } from "./sync.ts";
@@ -35,7 +37,7 @@ function printHelp(): void {
 
 Usage:
   rules list
-  rules init --stacks <csv> [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--no-agents] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--yes] [--dry-run]
+  rules init [--stacks <csv>] [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--no-agents] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--yes] [--dry-run]
   rules sync [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--force] [--dry-run]
   rules status [--target <dir>]
   rules doctor [--target <dir>] [--github] [--repo <owner/name>] [--json]
@@ -53,7 +55,7 @@ Commands:
   slop check    Run deterministic PR quality and slop heuristics against a base ref
 
 Options:
-  --stacks <csv>          Comma-separated stacks (e.g. ts,effect or go,rust)
+  --stacks <csv>          Comma-separated stacks (auto-detected from package.json, go.mod, Cargo.toml when omitted)
   --target <dir>          Target repository directory (default: current directory)
   --ts-linter <linter>    TypeScript linter & formatter: oxlint (default) or biome
   --agents <csv>          Agent adapters: antigravity,claude,codex,opencode,pi, all, or none
@@ -371,6 +373,74 @@ function printSyncSummary(
   }
 }
 
+function printInitNextSteps(dryRun: boolean): void {
+  if (dryRun) {
+    return;
+  }
+  writeOut("");
+  writeOut("Managed vs. Yours to edit:");
+  writeOut(
+    "  Managed (updated on sync): .rules/, .ast-grep/, .githooks/, .agents/, community files, rules-governance/release workflows",
+  );
+  writeOut(
+    "  Yours to edit:             .github/workflows/ci.yml, AGENTS.md outside markers, starter configs",
+  );
+  writeOut("");
+  writeOut("Next steps:");
+  writeOut("  1. Verify local tools & hooks:  bunx github:drktgh/rules doctor");
+  writeOut(
+    "  2. Provision GitHub governance: bunx github:drktgh/rules github apply --repo <owner/name>",
+  );
+  writeOut("  3. Pull future rule updates:    bunx github:drktgh/rules sync");
+}
+
+function parseStacksPrompt(
+  input: string,
+  fallback: readonly StackId[],
+): readonly StackId[] {
+  const normalized = input.trim();
+  if (normalized.length === 0) {
+    return fallback;
+  }
+  const raw = normalized
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0);
+  return resolveStacks(raw);
+}
+
+async function promptStacks(
+  detected: readonly StackId[],
+): Promise<readonly StackId[]> {
+  writeOut(`Detected stacks: ${detected.join(", ")}`);
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    const answer = await rl.question(`Stacks [${detected.join(",")}]: `);
+    return parseStacksPrompt(answer, detected);
+  } finally {
+    rl.close();
+  }
+}
+
+async function promptTemplates(): Promise<boolean> {
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    const answer = await rl.question(
+      "Copy starter configs (.oxlintrc/biome, release-please, etc.)? [y/N]: ",
+    );
+    const normalized = answer.trim().toLowerCase();
+    return normalized === "y" || normalized === "yes";
+  } finally {
+    rl.close();
+  }
+}
+
 async function promptTsLinter(): Promise<TsLinter> {
   writeOut("Select TypeScript linter & formatter:");
   writeOut("  1) oxlint + oxfmt (recommended default)");
@@ -420,15 +490,24 @@ async function main(): Promise<number> {
       return 0;
     }
     case "init": {
-      const stacks =
-        args.stacksCsv !== undefined ? args.stacksCsv.split(",") : ["core"];
-      const resolved = resolveStacks(stacks);
       const isInteractive =
         !args.yes &&
         process.stdin.isTTY === true &&
         process.stdout.isTTY === true;
+      let stacks: readonly StackId[];
+      if (args.stacksCsv !== undefined) {
+        stacks = resolveStacks(args.stacksCsv.split(","));
+      } else {
+        const detected = detectStacks(args.targetDir);
+        if (isInteractive) {
+          stacks = await promptStacks(detected);
+        } else {
+          stacks = detected;
+          writeOut(`Detected stacks: ${detected.join(", ")}`);
+        }
+      }
       const shouldPromptLinter =
-        resolved.includes("ts") &&
+        stacks.includes("ts") &&
         args.tsLinter === undefined &&
         isInteractive;
       const tsLinter = shouldPromptLinter
@@ -439,6 +518,11 @@ async function main(): Promise<number> {
       const agents = shouldPromptAgents
         ? await promptAgents()
         : args.agents;
+      const templates = args.templates
+        ? true
+        : isInteractive
+          ? await promptTemplates()
+          : false;
       const result = syncTarget({
         repoRoot,
         targetDir: args.targetDir,
@@ -448,11 +532,12 @@ async function main(): Promise<number> {
         hooks: args.hooks ?? true,
         ci: args.ci ?? true,
         github: args.github ?? true,
-        templates: args.templates,
+        templates,
         force: args.force,
         dryRun: args.dryRun,
       });
       printSyncSummary(result, args.dryRun);
+      printInitNextSteps(args.dryRun);
       return 0;
     }
     case "sync": {
