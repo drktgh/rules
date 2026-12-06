@@ -53,7 +53,7 @@ Use standard trailers at the end of the commit message after a blank line:
 
 Keep the accountable human as Git `Author:` and reserve `Co-authored-by:` strictly for human co-authors (GitHub adds both `Author:` and `Co-authored-by:` emails to the repository's **Contributors** sidebar).
 
-For AI coding tools, external contributors (`contributor` role, neither repository owners nor maintainers) MUST disclose AI involvement honestly using one of two trailers (optional for `owner`/`maintainer`):
+For AI coding tools, repository owners and maintainers do **not** add `Generated-by:` / `Assisted-by:` trailers or PR AI disclosure sections to their commits or PRs. External contributors (`contributor` role, neither repository owners nor maintainers) MUST disclose AI involvement honestly using one of two trailers:
 
 - **`Generated-by: <Harness (Model)>`** — when the AI agent authored virtually the entire change and the human prompted/reviewed it:
 
