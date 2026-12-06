@@ -57,7 +57,7 @@ Synced repositories receive:
   - Shared zero-dep guard engine (`.rules/hooks/policy.ts`, `.rules/hooks/guard.ts`): hard-deny `PreToolUse` (raw `git` writes, `--no-hooks`, bad `but` branch/commit syntax, `.env`/private keys, embedded secret/token leaks with `rules:allow-secret` opt-out, catastrophic shell commands), single-file `ast-grep` `PostToolUse`, loop-safe `Stop`, and `SessionStart` context injection
   - Thin adapters: `.agents/hooks.json` (Antigravity), `.claude/settings.json` + `CLAUDE.md` (Claude Code), `AGENTS.md` (Codex), `.opencode/plugins/drktgh-rules.ts` (OpenCode), `.pi/extensions/drktgh-rules.ts` (Pi)
   - Stack-aware progressive-disclosure skills under `.agents/skills/` (`gitbutler`, `commit-craft`, `github-governance`, plus `effect-ts`, `go-standards`, `rust-standards`)
-- Standardized community files: `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml`, `.github/CODEOWNERS`, `.github/release.yml`, `.github/SUPPORT.md`, and stack-aware `.github/dependabot.yml`
+- Standardized community files: `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report,feature_request,task,config}.yml`, `.github/CODEOWNERS`, `.github/release.yml`, `.github/SUPPORT.md`, and stack-aware `.github/dependabot.yml`
 - `.github/workflows/rules-governance.yml`, `.github/workflows/release.yml`, plus an editable starter `.github/workflows/ci.yml` wired to matching language workflows
 - `.rules.json` manifest
 
@@ -72,6 +72,8 @@ Any repository can call the shared SHA-pinned governance, release, and language 
 - `drktgh/rules/.github/workflows/reusable-rust.yml@main` — `rustfmt`, `cargo clippy -D warnings`, and tests with `rust-cache`
 - `drktgh/rules/.github/workflows/reusable-dependency-review.yml@main` — PR dependency vulnerability gate
 - `drktgh/rules/.github/workflows/reusable-slop-check.yml@main` — Role-tiered PR slop heuristics (`needs-triage`, `slop-review`, `slop-override`)
+- `drktgh/rules/.github/workflows/reusable-pr-labeler.yml@main` — Automatic Conventional Commit, path, and `stack` PR labeling
+- `drktgh/rules/.github/workflows/reusable-stack-guard.yml@main` — Bottom-up merge guard for stacked PRs
 - `drktgh/rules/.github/workflows/reusable-release-please.yml@main` — Automated SemVer Release PRs, `CHANGELOG.md`, `vX.Y.Z` tags, and GitHub Releases
 - `drktgh/rules/.github/workflows/reusable-attest.yml@main` — SLSA build provenance attestations (`actions/attest-build-provenance`)
 

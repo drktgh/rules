@@ -2,6 +2,7 @@ name: Feature Request
 description: Propose a new feature, rule, or enhancement
 title: "feat: "
 labels: ["feat"]
+type: Feature
 body:
   - type: textarea
     id: problem

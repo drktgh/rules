@@ -93,6 +93,15 @@ but pull
 4. Toggle draft state and auto-merge from the terminal via `but pr set-ready`, `but pr set-draft`, and `but pr auto-merge`.
 5. Reconcile merged PRs and update remaining stacked branches with `but pull`.
 
+## PR Stacks (Stacked Branches)
+
+Use stacked branches when a single PR would exceed ~400–500 LOC, spans distinct architectural layers (for example schema -> core logic -> CLI), or depends on an unmerged prerequisite fix:
+
+1. **Create stacked branches**: Build from the bottom branch up using `but branch new <type>/<parent>` followed by `but branch new -A <type>/<parent> <type>/<child>`, and open PRs with `but pr new`.
+2. **Keep unrelated work parallel**: Independent changes belong in separate unstacked lanes targeting `main`, not in a stack.
+3. **Merge strictly bottom-up**: `reusable-pr-labeler.yml` applies the `stack` label while a PR targets a non-default parent branch, and `reusable-stack-guard.yml` blocks merging until that parent PR lands in `main`.
+4. **Reconcile after each merge**: Once the bottom PR squash-merges into `main`, GitHub automatically retargets the next PR to `main`, removes the `stack` label, and unblocks `stack-guard`. Run `but pull && but push` locally so stacked commits stay cleanly rebased.
+
 ## Banned Hook-Bypass Flags
 
 Never bypass `pre-commit` or `commit-msg` hooks:
