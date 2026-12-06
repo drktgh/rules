@@ -17,6 +17,10 @@ jobs:
     name: Slop Check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,8 +59,9 @@ jobs:
             exit 0
           fi
 
-          SLOP_CLI="cli/index.ts"
-          if [ ! -f "$SLOP_CLI" ]; then
+          if [ -f "cli/slop.ts" ] && [ -f "cli/index.ts" ]; then
+            SLOP_CLI="cli/index.ts"
+          else
             SLOP_CLI=".rules-cli-tmp/cli/index.ts"
           fi
 
@@ -80,6 +85,12 @@ jobs:
             --labels "${PR_LABELS:-}" \
             --json > "$tmp_json" || true
 
+          if [ ! -s "$tmp_json" ] || ! jq -e '.score != null' "$tmp_json" >/dev/null 2>&1; then
+            echo "error: slop check failed to produce valid JSON report" >&2
+            cat "$tmp_json" >&2 || true
+            exit 1
+          fi
+
           bun run "$SLOP_CLI" slop check \
             --base "$PR_BASE_SHA" \
             --pr-body "$tmp_body" \
@@ -98,7 +109,7 @@ jobs:
           labels_csv="$(jq -r '.labelsToAdd | join(",")' "$tmp_json")"
 
           if [ "$score" -ge 3 ] && [ -n "${PR_NUMBER:-}" ]; then
-            comment_id="$(gh api "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
+            comment_id="$(gh api --paginate "repos/${GH_REPO}/issues/${PR_NUMBER}/comments" \
               --jq '.[] | select(.body | contains("<!-- drktgh/slop-check -->")) | .id' 2>/dev/null | head -n 1 || true)"
 
             if [ -n "$comment_id" ]; then

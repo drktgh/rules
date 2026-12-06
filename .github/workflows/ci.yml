@@ -5,6 +5,7 @@ on:
     branches:
       - main
   pull_request:
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
 
 permissions:
   contents: read
@@ -75,7 +76,7 @@ jobs:
         run: |
           curl -fsSL -o /tmp/actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz"
           tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
-          /tmp/actionlint -color
+          /tmp/actionlint -color .github/workflows/*.yml templates/github/workflows/*.yml
 
       - name: Run zizmor audit
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
@@ -113,12 +114,12 @@ jobs:
         run: |
           bun add -g oxlint oxlint-tsgolint oxfmt @biomejs/biome@1.9.4
           mkdir -p /tmp/ts-verify
-          cp tsconfig.json /tmp/ts-verify/tsconfig.json
+          printf '{"compilerOptions":{"strict":true,"target":"ES2022","module":"ESNext","moduleResolution":"Bundler"},"include":["*.ts"]}\n' > /tmp/ts-verify/tsconfig.json
           cp templates/typescript/.oxlintrc.json /tmp/ts-verify/.oxlintrc.json
           cp templates/typescript/.oxfmtrc.json /tmp/ts-verify/.oxfmtrc.json
           cp templates/typescript/biome.json /tmp/ts-verify/biome.json
           printf 'export const greeting = "hello";\n' > /tmp/ts-verify/sample.ts
-          oxlint -c /tmp/ts-verify/.oxlintrc.json /tmp/ts-verify/sample.ts
+          (cd /tmp/ts-verify && oxlint --deny-warnings -c .oxlintrc.json sample.ts)
           oxfmt --check -c /tmp/ts-verify/.oxfmtrc.json /tmp/ts-verify/sample.ts
           biome check --config-path /tmp/ts-verify /tmp/ts-verify/sample.ts
 
@@ -150,4 +151,8 @@ jobs:
 
   slop-check:
     if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     uses: ./.github/workflows/reusable-slop-check.yml

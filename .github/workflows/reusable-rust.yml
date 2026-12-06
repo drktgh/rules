@@ -17,7 +17,7 @@ on:
         description: Cargo test command to run
         required: false
         type: string
-        default: cargo test --all-targets
+        default: cargo test --workspace
 
 permissions:
   contents: read
@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
           toolchain: ${{ inputs.toolchain }}
           components: rustfmt, clippy
@@ -56,4 +56,4 @@ jobs:
         working-directory: ${{ inputs.working_directory }}
         env:
           TEST_COMMAND: ${{ inputs.test_command }}
-        run: sh -c "$TEST_COMMAND"
+        run: bash -euo pipefail -c "$TEST_COMMAND"

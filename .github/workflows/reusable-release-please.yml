@@ -13,6 +13,10 @@ on:
         required: false
         type: string
         default: .release-please-manifest.json
+    secrets:
+      token:
+        description: Optional GitHub token/PAT so release PRs trigger CI checks
+        required: false
     outputs:
       release_created:
         description: Whether a release was created
@@ -40,5 +44,6 @@ jobs:
         id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
+          token: ${{ secrets.token || github.token }}
           config-file: ${{ inputs.config-file }}
           manifest-file: ${{ inputs.manifest-file }}

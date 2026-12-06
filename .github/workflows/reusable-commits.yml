@@ -29,9 +29,9 @@ jobs:
         run: |
           set -eu
 
-          SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+          SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+$'
           TRAILER_PATTERN='^([A-Za-z][A-Za-z0-9-]*|BREAKING[- ]CHANGE): .+$'
-          AI_COAUTHOR_PATTERN='^Co-authored-by:.*(noreply@anthropic\.com|claude|copilot|cursor|chatgpt|openai|codex|gemini|antigravity|aider|devin|windsurf)'
+          AI_COAUTHOR_PATTERN='^Co-authored-by:.*(^|[^A-Za-z0-9])(noreply@anthropic\.com|claude|copilot|cursor|chatgpt|openai|codex|gemini|antigravity|aider|devin|windsurf)([^A-Za-z0-9]|$)'
 
           check_subject() {
             subject="$1"
@@ -39,16 +39,24 @@ jobs:
             case "$subject" in
               "Merge "*|"Revert "*) return 0 ;;
             esac
-            if ! printf '%s\n' "$subject" | grep -Eq "$SUBJECT_PATTERN"; then
+            normalized="$subject"
+            if [ "$label" != "pull request title" ]; then
+              normalized="$(printf '%s' "$subject" | sed -E 's/ \(#[0-9]+\)$//')"
+            fi
+            if ! printf '%s\n' "$normalized" | grep -Eq "$SUBJECT_PATTERN"; then
               echo "error: invalid $label: '$subject'" >&2
               return 1
             fi
-            case "$subject" in
+            case "$normalized" in
               *.)
                 echo "error: $label must not end with a period: '$subject'" >&2
                 return 1
                 ;;
             esac
+            if [ "${#normalized}" -gt 72 ]; then
+              echo "error: $label exceeds 72 chars (${#normalized}): '$subject'" >&2
+              return 1
+            fi
           }
 
           check_full_message() {
@@ -101,10 +109,6 @@ jobs:
               if [ "$in_code" -eq 1 ] || [ -z "$line" ]; then
                 continue
               fi
-              case "$line" in
-                *"http://"*|*"https://"*) continue ;;
-                \|*|" "\|*|"  "\|*) continue ;;
-              esac
               if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
                 if printf '%s\n' "$line" | grep -Eiq "$AI_COAUTHOR_PATTERN"; then
                   echo "error: commit $sha uses Co-authored-by for an AI tool; use 'Generated-by:' or 'Assisted-by:' instead" >&2
@@ -113,6 +117,10 @@ jobs:
                 fi
                 continue
               fi
+              case "$line" in
+                *"http://"*|*"https://"*) continue ;;
+                \|*|" "\|*|"  "\|*) continue ;;
+              esac
               if [ "${#line}" -gt 72 ]; then
                 echo "error: commit $sha body line exceeds 72 chars (${#line}): '$line'" >&2
                 msg_failed=1
@@ -124,7 +132,7 @@ jobs:
             return "$msg_failed"
           }
 
-          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_target" ]; then
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             check_subject "$PR_TITLE" "pull request title"
             RANGE="${PR_BASE_SHA}..${PR_HEAD_SHA}"
           elif [ -n "${PUSH_BEFORE:-}" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
