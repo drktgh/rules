@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
+import { formatDoctorReport, runDoctor } from "./doctor.ts";
 import { applyGitHubGovernance } from "./github.ts";
 import { formatSlopMarkdown, runLocalSlopCheck } from "./slop.ts";
 import {
@@ -37,6 +38,7 @@ Usage:
   rules init --stacks <csv> [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--no-agents] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--yes] [--dry-run]
   rules sync [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--force] [--dry-run]
   rules status [--target <dir>]
+  rules doctor [--target <dir>] [--github] [--repo <owner/name>] [--json]
   rules github apply [--repo <owner/name>] [--checks <csv>] [--dry-run]
   rules slop check [--base <ref>] [--pr-body <file>] [--author <login>] [--author-association <ROLE>] [--labels <csv>] [--json] [--markdown]
   rules --help
@@ -46,6 +48,7 @@ Commands:
   init          Initialize rules, ast-grep configs, hooks, GitHub files, and CI
   sync          Re-sync a target repo using its existing .rules.json manifest
   status        Check whether managed files in target match drktgh/rules
+  doctor        Verify local hooks, sync parity, ast-grep, and optional GitHub drift
   github apply  Apply standard GitHub settings, security, labels, and rulesets via gh
   slop check    Run deterministic PR quality and slop heuristics against a base ref
 
@@ -55,7 +58,8 @@ Options:
   --ts-linter <linter>    TypeScript linter & formatter: oxlint (default) or biome
   --agents <csv>          Agent adapters: antigravity,claude,codex,opencode,pi, all, or none
   --no-agents             Skip syncing agent hooks, skills, and adapter configs
-  --repo <slug>                   GitHub repository (<owner/name>) for "github apply"
+  --repo <slug>                   GitHub repository (<owner/name>) for "github apply" or "doctor --github"
+  --github                        Include read-only GitHub governance drift audit in "rules doctor"
   --checks <csv>                  Required status check names for "protect-main" ruleset
   --base <ref>                    Base git ref for "slop check" (default: origin/main)
   --pr-body <file>                Path to PR description markdown for "slop check"
@@ -63,7 +67,7 @@ Options:
   --author <login>                PR author login for "slop check"
   --author-association <ROLE>     GitHub author_association (OWNER, MEMBER, CONTRIBUTOR, etc.)
   --labels <csv>                  Comma-separated PR labels for "slop check"
-  --json                          Output JSON for "slop check"
+  --json                          Output JSON for "doctor" or "slop check"
   --markdown                      Output Markdown summary for "slop check"
   --no-hooks              Skip syncing .githooks/ and configuring core.hooksPath
   --no-ci                 Skip syncing .github/workflows/{rules-governance,release}.yml
@@ -95,6 +99,7 @@ interface ParsedArgs {
   readonly hooks: boolean;
   readonly ci: boolean;
   readonly github: boolean;
+  readonly githubAudit: boolean;
   readonly templates: boolean;
   readonly force: boolean;
   readonly yes: boolean;
@@ -122,6 +127,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let hooks = true;
   let ci = true;
   let github = true;
+  let githubAudit = false;
   let templates = false;
   let force = false;
   let yes = false;
@@ -152,6 +158,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     }
     if (arg === "--no-github") {
       github = false;
+      continue;
+    }
+    if (arg === "--github") {
+      githubAudit = true;
       continue;
     }
     if (arg === "--no-agents") {
@@ -310,6 +320,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     hooks,
     ci,
     github,
+    githubAudit,
     templates,
     force,
     yes,
@@ -532,6 +543,20 @@ async function main(): Promise<number> {
         }
       }
       return report.shouldFail ? 1 : 0;
+    }
+    case "doctor": {
+      const report = runDoctor({
+        repoRoot,
+        targetDir: args.targetDir,
+        github: args.githubAudit,
+        ...(args.repo !== undefined ? { repo: args.repo } : {}),
+      });
+      if (args.json) {
+        writeOut(JSON.stringify(report, null, 2));
+      } else {
+        process.stdout.write(formatDoctorReport(report));
+      }
+      return report.ok ? 0 : 1;
     }
     case "status": {
       const status = checkStatus(args.targetDir, repoRoot);

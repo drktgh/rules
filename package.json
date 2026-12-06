@@ -4,11 +4,23 @@
   "private": false,
   "license": "MIT",
   "type": "module",
+  "files": [
+    "cli",
+    "agents",
+    "ast-grep",
+    "rules",
+    "skills",
+    "templates",
+    ".githooks",
+    "README.md",
+    "LICENSE"
+  ],
   "bin": {
     "rules": "./cli/index.ts"
   },
   "scripts": {
     "rules": "bun run cli/index.ts",
+    "eval:agents": "bun run scripts/eval-agents.ts",
     "test": "bun test",
     "test:unit": "bun test cli/",
     "test:e2e": "bun test tests/e2e-consumer.test.ts",
