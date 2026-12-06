@@ -2,6 +2,72 @@ export type StackId = "core" | "ts" | "effect" | "go" | "rust";
 
 export type TsLinter = "oxlint" | "biome";
 
+export type AgentTarget =
+  | "antigravity"
+  | "claude"
+  | "codex"
+  | "opencode"
+  | "pi";
+
+export const AGENT_ORDER: readonly AgentTarget[] = [
+  "antigravity",
+  "claude",
+  "codex",
+  "opencode",
+  "pi",
+];
+
+export const DEFAULT_AGENTS: readonly AgentTarget[] = [
+  "antigravity",
+  "claude",
+  "codex",
+];
+
+function isAgentTarget(value: string): value is AgentTarget {
+  return (AGENT_ORDER as readonly string[]).includes(value);
+}
+
+/**
+ * Parses a comma-separated `--agents` argument (`none`, `all`, or specific
+ * agent names) into a deduplicated list in canonical order.
+ */
+export function parseAgents(csv: string): readonly AgentTarget[] {
+  const normalized = csv.trim().toLowerCase();
+  if (normalized === "" || normalized === "none") {
+    return [];
+  }
+  if (normalized === "all") {
+    return AGENT_ORDER;
+  }
+
+  const selected = new Set<AgentTarget>();
+  for (const raw of normalized.split(",")) {
+    const item = raw.trim();
+    if (item.length === 0) {
+      continue;
+    }
+    if (!isAgentTarget(item)) {
+      throw new Error(
+        `Unknown agent "${item}". Valid agents: ${AGENT_ORDER.join(", ")}, all, none`,
+      );
+    }
+    selected.add(item);
+  }
+  return AGENT_ORDER.filter((id) => selected.has(id));
+}
+
+/**
+ * Parses interactive prompt input for agent adapter selection.
+ * Blank input returns `DEFAULT_AGENTS` (`antigravity, claude, codex`).
+ */
+export function parseAgentsChoice(input: string): readonly AgentTarget[] {
+  const normalized = input.trim().toLowerCase();
+  if (normalized === "" || normalized === "default") {
+    return DEFAULT_AGENTS;
+  }
+  return parseAgents(normalized);
+}
+
 export interface TemplateMapping {
   readonly source: string;
   readonly target: string;
@@ -69,6 +135,7 @@ export interface StackDefinition {
   readonly dependsOn: readonly StackId[];
   readonly ruleDocs: readonly RuleDocRef[];
   readonly ruleDirs?: readonly string[];
+  readonly skillDirs?: readonly string[];
   readonly astGrepDir?: string;
   readonly templates: readonly TemplateMapping[];
 }
@@ -111,8 +178,15 @@ export const STACKS: Record<StackId, StackDefinition> = {
         title: "GitHub Governance",
         summary: "Community files, squash-only PRs, protected main & v* tags, release-please, SHA-pinned CI.",
       },
+      {
+        source: "rules/core/agents.md",
+        target: ".rules/core/agents.md",
+        title: "Agent Behavior",
+        summary: "Read first, minimal diffs, verify before done, external contributor AI attribution.",
+      },
     ],
     ruleDirs: ["core/git-butler-skill"],
+    skillDirs: ["commit-craft", "github-governance"],
     templates: [
       {
         source: "templates/github/README.template.md",
@@ -164,6 +238,7 @@ export const STACKS: Record<StackId, StackDefinition> = {
       },
     ],
     astGrepDir: "effect-ts",
+    skillDirs: ["effect-ts"],
     templates: [
       {
         source: "templates/effect-ts/tsconfig.effect.json",
@@ -184,6 +259,7 @@ export const STACKS: Record<StackId, StackDefinition> = {
       },
     ],
     astGrepDir: "golang",
+    skillDirs: ["go-standards"],
     templates: [
       {
         source: "templates/golang/.golangci.yml",
@@ -204,6 +280,7 @@ export const STACKS: Record<StackId, StackDefinition> = {
       },
     ],
     astGrepDir: "rust",
+    skillDirs: ["rust-standards"],
     templates: [
       {
         source: "templates/rust/clippy.toml",

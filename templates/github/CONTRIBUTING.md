@@ -18,7 +18,13 @@ Thank you for contributing! This repository follows the engineering standards de
 Run tests and static checks locally before pushing:
 
 ```sh
+git config core.hooksPath .githooks
 ast-grep scan --error
 ```
 
 See `README.md` or `AGENTS.md` for language-specific test commands.
+
+## External Contributors & AI-Assisted Contributions
+
+- **Fork workflow**: If you are an external contributor working on a fork without GitButler (`but`) installed, you may use standard `git` locally, provided your branch names (`<type>/<slug>`), commit messages, and PR checks strictly satisfy all repository rules.
+- **Mandatory AI attribution**: Contributors who are not repository owners MUST disclose any AI assistant or model that helped author the changes using a `Co-authored-by:` or `Assisted-by:` commit trailer and by completing the AI disclosure section in the Pull Request template.

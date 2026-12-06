@@ -1,6 +1,10 @@
 id: effect/no-try-catch
 language: TypeScript
 severity: error
+ignores:
+  - ".opencode/**"
+  - ".pi/**"
+  - ".rules/**"
 message: Avoid raw `try/catch` in Effect-TS code. Use `Effect.try`, `Effect.tryPromise`, or `Effect.catchTag`.
 rule:
   kind: try_statement

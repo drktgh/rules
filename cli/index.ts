@@ -3,9 +3,13 @@ import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import { applyGitHubGovernance } from "./github.ts";
 import {
+  AGENT_ORDER,
+  type AgentTarget,
   STACKS,
   STACK_ORDER,
   type TsLinter,
+  parseAgents,
+  parseAgentsChoice,
   parseLinterChoice,
   parseTsLinter,
   resolveStacks,
@@ -29,8 +33,8 @@ function printHelp(): void {
 
 Usage:
   rules list
-  rules init --stacks <csv> [--target <dir>] [--ts-linter <oxlint|biome>] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--yes] [--dry-run]
-  rules sync [--target <dir>] [--ts-linter <oxlint|biome>] [--force] [--dry-run]
+  rules init --stacks <csv> [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--no-agents] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--yes] [--dry-run]
+  rules sync [--target <dir>] [--ts-linter <oxlint|biome>] [--agents <csv>] [--force] [--dry-run]
   rules status [--target <dir>]
   rules github apply [--repo <owner/name>] [--checks <csv>] [--dry-run]
   rules --help
@@ -46,6 +50,8 @@ Options:
   --stacks <csv>          Comma-separated stacks (e.g. ts,effect or go,rust)
   --target <dir>          Target repository directory (default: current directory)
   --ts-linter <linter>    TypeScript linter & formatter: oxlint (default) or biome
+  --agents <csv>          Agent adapters: antigravity,claude,codex,opencode,pi, all, or none
+  --no-agents             Skip syncing agent hooks, skills, and adapter configs
   --repo <slug>           GitHub repository (<owner/name>) for "github apply"
   --checks <csv>          Required status check names for "protect-main" ruleset
   --no-hooks              Skip syncing .githooks/ and configuring core.hooksPath
@@ -63,6 +69,7 @@ interface ParsedArgs {
   readonly subcommand?: string;
   readonly stacksCsv?: string;
   readonly tsLinter?: TsLinter;
+  readonly agents?: readonly AgentTarget[];
   readonly repo?: string;
   readonly checksCsv?: string;
   readonly targetDir: string;
@@ -81,6 +88,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let subcommand: string | undefined;
   let stacksCsv: string | undefined;
   let tsLinter: TsLinter | undefined;
+  let agents: readonly AgentTarget[] | undefined;
   let repo: string | undefined;
   let checksCsv: string | undefined;
   let targetDir = process.cwd();
@@ -119,6 +127,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       github = false;
       continue;
     }
+    if (arg === "--no-agents") {
+      agents = [];
+      continue;
+    }
     if (arg === "--templates") {
       templates = true;
       continue;
@@ -146,6 +158,15 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
         throw new Error("Missing value for --ts-linter");
       }
       tsLinter = parseTsLinter(next);
+      i += 1;
+      continue;
+    }
+    if (arg === "--agents") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --agents");
+      }
+      agents = parseAgents(next);
       i += 1;
       continue;
     }
@@ -201,6 +222,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     ...(subcommand !== undefined ? { subcommand } : {}),
     ...(stacksCsv !== undefined ? { stacksCsv } : {}),
     ...(tsLinter !== undefined ? { tsLinter } : {}),
+    ...(agents !== undefined ? { agents } : {}),
     ...(repo !== undefined ? { repo } : {}),
     ...(checksCsv !== undefined ? { checksCsv } : {}),
   };
@@ -253,6 +275,24 @@ async function promptTsLinter(): Promise<TsLinter> {
   }
 }
 
+async function promptAgents(): Promise<readonly AgentTarget[]> {
+  writeOut(
+    `Select AI agent adapters (${AGENT_ORDER.join(", ")}, all, or none):`,
+  );
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    const answer = await rl.question(
+      "Agents [antigravity,claude,codex]: ",
+    );
+    return parseAgentsChoice(answer);
+  } finally {
+    rl.close();
+  }
+}
+
 async function main(): Promise<number> {
   const repoRoot = path.resolve(import.meta.dir, "..");
   const args = parseCliArgs(process.argv.slice(2));
@@ -271,20 +311,28 @@ async function main(): Promise<number> {
       const stacks =
         args.stacksCsv !== undefined ? args.stacksCsv.split(",") : ["core"];
       const resolved = resolveStacks(stacks);
-      const shouldPrompt =
-        resolved.includes("ts") &&
-        args.tsLinter === undefined &&
+      const isInteractive =
         !args.yes &&
         process.stdin.isTTY === true &&
         process.stdout.isTTY === true;
-      const tsLinter = shouldPrompt
+      const shouldPromptLinter =
+        resolved.includes("ts") &&
+        args.tsLinter === undefined &&
+        isInteractive;
+      const tsLinter = shouldPromptLinter
         ? await promptTsLinter()
         : args.tsLinter;
+      const shouldPromptAgents =
+        args.agents === undefined && isInteractive;
+      const agents = shouldPromptAgents
+        ? await promptAgents()
+        : args.agents;
       const result = syncTarget({
         repoRoot,
         targetDir: args.targetDir,
         stacks,
         ...(tsLinter !== undefined ? { tsLinter } : {}),
+        ...(agents !== undefined ? { agents } : {}),
         hooks: args.hooks,
         ci: args.ci,
         github: args.github,
@@ -302,11 +350,13 @@ async function main(): Promise<number> {
           ? args.stacksCsv.split(",")
           : existing.stacks;
       const tsLinter = args.tsLinter ?? existing.tsLinter;
+      const agents = args.agents ?? existing.agents;
       const result = syncTarget({
         repoRoot,
         targetDir: args.targetDir,
         stacks,
         ...(tsLinter !== undefined ? { tsLinter } : {}),
+        agents,
         hooks: existing.hooks,
         ci: existing.ci,
         github: existing.github,

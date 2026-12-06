@@ -309,4 +309,98 @@ describe("syncTarget and checkStatus", () => {
     expect(fs.existsSync(path.join(biomeTarget, "biome.json"))).toBe(true);
     expect(fs.existsSync(path.join(biomeTarget, ".oxlintrc.json"))).toBe(false);
   });
+
+  test("syncs all 5 agent adapters, stack-aware skills, and attribution guide", () => {
+    const target = createTempDir();
+
+    const result = syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts", "effect", "rust"],
+      agents: ["antigravity", "claude", "codex", "opencode", "pi"],
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    expect(result.manifest.agents).toEqual([
+      "antigravity",
+      "claude",
+      "codex",
+      "opencode",
+      "pi",
+    ]);
+    expect(fs.existsSync(path.join(target, ".rules/hooks/policy.ts"))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(target, ".rules/hooks/guard.ts"))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(target, ".agents/hooks.json"))).toBe(true);
+    expect(fs.existsSync(path.join(target, ".claude/settings.json"))).toBe(
+      true,
+    );
+    expect(fs.existsSync(path.join(target, "CLAUDE.md"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".opencode/plugins/drktgh-rules.ts")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".pi/extensions/drktgh-rules.ts")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".agents/skills/gitbutler/SKILL.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".agents/skills/commit-craft/SKILL.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".agents/skills/effect-ts/SKILL.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(target, ".agents/skills/rust-standards/SKILL.md"),
+      ),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".agents/skills/go-standards/SKILL.md")),
+    ).toBe(false);
+
+    const agentsMd = fs.readFileSync(path.join(target, "AGENTS.md"), "utf8");
+    expect(agentsMd).toContain("External Contributors & AI Attribution");
+    expect(agentsMd).toContain("Co-authored-by:");
+
+    const status = checkStatus(target, REPO_ROOT);
+    const nonUpToDate = status.entries.filter(
+      (e) => e.status !== "up-to-date" && e.status !== "generated",
+    );
+    expect(nonUpToDate).toEqual([]);
+  });
+
+  test("agents: [] skips syncing agent hooks, adapters, and skills", () => {
+    const target = createTempDir();
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["core"],
+      agents: [],
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    expect(fs.existsSync(path.join(target, ".rules/hooks/guard.ts"))).toBe(
+      false,
+    );
+    expect(fs.existsSync(path.join(target, ".agents/hooks.json"))).toBe(false);
+    expect(fs.existsSync(path.join(target, ".claude/settings.json"))).toBe(
+      false,
+    );
+  });
 });

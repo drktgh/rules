@@ -1,6 +1,10 @@
 id: effect/no-new-promise
 language: TypeScript
 severity: error
+ignores:
+  - ".opencode/**"
+  - ".pi/**"
+  - ".rules/**"
 message: Avoid raw `new Promise(...)` in Effect-TS code. Use `Effect.async` or `Effect.tryPromise`.
 rule:
   pattern: new Promise($$$ARGS)

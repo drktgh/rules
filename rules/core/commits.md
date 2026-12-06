@@ -49,6 +49,20 @@ Use standard trailers at the end of the commit message after a blank line:
 - `Closes #<n>` — Links and auto-closes an issue when merged into the default branch.
 - `Refs #<n>` — References a related issue without closing it.
 
+### AI Attribution (External Contributors)
+
+Contributors who are **not** repository owners MUST acknowledge AI coding assistants that contributed to a commit using standard trailers (optional for repository owners):
+
+```text
+Co-authored-by: Claude <noreply@anthropic.com>
+```
+
+or:
+
+```text
+Assisted-by: Antigravity (Gemini)
+```
+
 ## Examples
 
 ### Good

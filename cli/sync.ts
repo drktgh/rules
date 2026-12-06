@@ -2,11 +2,14 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import {
+  type AgentTarget,
+  DEFAULT_AGENTS,
   type RuleDocRef,
   STACKS,
   type StackId,
   TS_LINTER_TEMPLATES,
   type TsLinter,
+  parseAgents,
   resolveStacks,
 } from "./stacks.ts";
 
@@ -20,6 +23,7 @@ export interface RulesManifest {
   readonly source: "drktgh/rules";
   readonly stacks: readonly StackId[];
   readonly tsLinter?: TsLinter;
+  readonly agents: readonly AgentTarget[];
   readonly hooks: boolean;
   readonly ci: boolean;
   readonly github: boolean;
@@ -32,6 +36,7 @@ export interface SyncOptions {
   readonly targetDir: string;
   readonly stacks: readonly string[];
   readonly tsLinter?: TsLinter;
+  readonly agents?: readonly AgentTarget[];
   readonly hooks: boolean;
   readonly ci: boolean;
   readonly github: boolean;
@@ -136,11 +141,19 @@ function readManifestIfExists(targetDir: string): RulesManifest | undefined {
       ? rawTsLinter
       : undefined;
 
+  const rawAgents = obj["agents"];
+  const agents: readonly AgentTarget[] = Array.isArray(rawAgents)
+    ? parseAgents(
+        rawAgents.filter((a): a is string => typeof a === "string").join(","),
+      )
+    : DEFAULT_AGENTS;
+
   return {
     schemaVersion: 1,
     source: "drktgh/rules",
     stacks: resolveStacks(stackNames),
     ...(tsLinter !== undefined ? { tsLinter } : {}),
+    agents,
     hooks: typeof obj["hooks"] === "boolean" ? obj["hooks"] : true,
     ci: typeof obj["ci"] === "boolean" ? obj["ci"] : true,
     github: typeof obj["github"] === "boolean" ? obj["github"] : true,
@@ -165,6 +178,7 @@ function buildAgentsManagedBlock(
   hasAstGrep: boolean,
   hasButSkill: boolean,
   tsLinter: TsLinter | undefined,
+  agents: readonly AgentTarget[],
 ): string {
   const lines: string[] = [
     MANAGED_START,
@@ -179,6 +193,10 @@ function buildAgentsManagedBlock(
     );
   }
 
+  if (agents.length > 0) {
+    lines.push(`Agent adapters: \`${agents.join("`, `")}\``);
+  }
+
   lines.push("", "Follow the rules in the synced files below:", "");
 
   for (const doc of ruleDocs) {
@@ -191,6 +209,12 @@ function buildAgentsManagedBlock(
     );
   }
 
+  if (agents.length > 0) {
+    lines.push(
+      "- Progressive-disclosure skills are available under `.agents/skills/`.",
+    );
+  }
+
   if (hasAstGrep) {
     lines.push(
       "",
@@ -198,7 +222,15 @@ function buildAgentsManagedBlock(
     );
   }
 
-  lines.push(MANAGED_END);
+  lines.push(
+    "",
+    "### External Contributors & AI Attribution",
+    "",
+    "- Enable local hooks (`git config core.hooksPath .githooks`) and verify `ast-grep scan --error` before opening a PR.",
+    "- Fork contributors without `but` installed may use standard `git` locally, provided branch names (`<type>/<slug>`) and Conventional Commits match repository standards.",
+    "- Non-owner contributors (and agents on their behalf) MUST disclose AI assistance via `Co-authored-by:` or `Assisted-by:` commit trailers and the PR template checklist.",
+    MANAGED_END,
+  );
   return lines.join("\n");
 }
 
@@ -362,6 +394,8 @@ export function syncTarget(options: SyncOptions): SyncResult {
   const effectiveTsLinter: TsLinter | undefined = resolvedStacks.includes("ts")
     ? (options.tsLinter ?? previousManifest?.tsLinter ?? "oxlint")
     : undefined;
+  const effectiveAgents: readonly AgentTarget[] =
+    options.agents ?? previousManifest?.agents ?? DEFAULT_AGENTS;
 
   const operations: PlannedWrite[] = [];
   const managedFiles: string[] = [];
@@ -544,6 +578,154 @@ export function syncTarget(options: SyncOptions): SyncResult {
     managedFiles.push(dependabotRel);
   }
 
+  if (effectiveAgents.length > 0) {
+    for (const hookFile of ["policy.ts", "guard.ts"] as const) {
+      const srcRel = `agents/hooks/${hookFile}`;
+      const dstRel = `.rules/hooks/${hookFile}`;
+      const content = fs.readFileSync(
+        path.join(options.repoRoot, srcRel),
+        "utf8",
+      );
+      operations.push(
+        writeTextFile(options.targetDir, dstRel, content, {
+          dryRun: options.dryRun,
+          mode: hookFile === "guard.ts" ? 0o755 : 0o644,
+          sourceRelPath: srcRel,
+        }),
+      );
+      managedFiles.push(dstRel);
+    }
+
+    const butSkillRoot = path.join(
+      options.repoRoot,
+      "rules",
+      "core",
+      "git-butler-skill",
+    );
+    if (fs.existsSync(butSkillRoot)) {
+      for (const relFile of listFilesRecursive(butSkillRoot)) {
+        const srcRel = path.posix.join(
+          "rules",
+          "core",
+          "git-butler-skill",
+          relFile,
+        );
+        const dstRel = path.posix.join(".agents", "skills", "gitbutler", relFile);
+        const content = fs.readFileSync(
+          path.join(options.repoRoot, srcRel),
+          "utf8",
+        );
+        operations.push(
+          writeTextFile(options.targetDir, dstRel, content, {
+            dryRun: options.dryRun,
+            sourceRelPath: srcRel,
+          }),
+        );
+        managedFiles.push(dstRel);
+      }
+    }
+
+    for (const stackId of resolvedStacks) {
+      const stack = STACKS[stackId];
+      if (stack.skillDirs === undefined) {
+        continue;
+      }
+      for (const skillName of stack.skillDirs) {
+        const skillRoot = path.join(options.repoRoot, "skills", skillName);
+        if (!fs.existsSync(skillRoot)) {
+          continue;
+        }
+        for (const relFile of listFilesRecursive(skillRoot)) {
+          const srcRel = path.posix.join("skills", skillName, relFile);
+          const dstRel = path.posix.join(".agents", "skills", skillName, relFile);
+          const content = fs.readFileSync(
+            path.join(options.repoRoot, srcRel),
+            "utf8",
+          );
+          operations.push(
+            writeTextFile(options.targetDir, dstRel, content, {
+              dryRun: options.dryRun,
+              sourceRelPath: srcRel,
+            }),
+          );
+          managedFiles.push(dstRel);
+        }
+      }
+    }
+
+    if (effectiveAgents.includes("antigravity")) {
+      const srcRel = "templates/agents/antigravity/hooks.json";
+      const dstRel = ".agents/hooks.json";
+      const content = fs.readFileSync(
+        path.join(options.repoRoot, srcRel),
+        "utf8",
+      );
+      operations.push(
+        writeTextFile(options.targetDir, dstRel, content, {
+          dryRun: options.dryRun,
+          sourceRelPath: srcRel,
+        }),
+      );
+      managedFiles.push(dstRel);
+    }
+
+    if (effectiveAgents.includes("claude")) {
+      const settingsSrc = "templates/agents/claude/settings.json";
+      const settingsDst = ".claude/settings.json";
+      operations.push(
+        writeTextFile(
+          options.targetDir,
+          settingsDst,
+          fs.readFileSync(path.join(options.repoRoot, settingsSrc), "utf8"),
+          { dryRun: options.dryRun, sourceRelPath: settingsSrc },
+        ),
+      );
+      managedFiles.push(settingsDst);
+
+      const claudeMdSrc = "templates/agents/claude/CLAUDE.md";
+      operations.push(
+        writeTextFile(
+          options.targetDir,
+          "CLAUDE.md",
+          fs.readFileSync(path.join(options.repoRoot, claudeMdSrc), "utf8"),
+          {
+            dryRun: options.dryRun,
+            sourceRelPath: claudeMdSrc,
+            skipIfExists: !options.force,
+          },
+        ),
+      );
+    }
+
+    if (effectiveAgents.includes("opencode")) {
+      const srcRel = "templates/agents/opencode/drktgh-rules.ts";
+      const dstRel = ".opencode/plugins/drktgh-rules.ts";
+      operations.push(
+        writeTextFile(
+          options.targetDir,
+          dstRel,
+          fs.readFileSync(path.join(options.repoRoot, srcRel), "utf8"),
+          { dryRun: options.dryRun, sourceRelPath: srcRel },
+        ),
+      );
+      managedFiles.push(dstRel);
+    }
+
+    if (effectiveAgents.includes("pi")) {
+      const srcRel = "templates/agents/pi/drktgh-rules.ts";
+      const dstRel = ".pi/extensions/drktgh-rules.ts";
+      operations.push(
+        writeTextFile(
+          options.targetDir,
+          dstRel,
+          fs.readFileSync(path.join(options.repoRoot, srcRel), "utf8"),
+          { dryRun: options.dryRun, sourceRelPath: srcRel },
+        ),
+      );
+      managedFiles.push(dstRel);
+    }
+  }
+
   const agentsPath = path.join(options.targetDir, AGENTS_FILENAME);
   const existingAgents = fs.existsSync(agentsPath)
     ? fs.readFileSync(agentsPath, "utf8")
@@ -554,6 +736,7 @@ export function syncTarget(options: SyncOptions): SyncResult {
     astDirs.length > 0,
     hasButSkill,
     effectiveTsLinter,
+    effectiveAgents,
   );
   const renderedAgents = renderAgentsFile(existingAgents, managedBlock);
   operations.push(
@@ -586,6 +769,7 @@ export function syncTarget(options: SyncOptions): SyncResult {
     source: "drktgh/rules",
     stacks: resolvedStacks,
     ...(effectiveTsLinter !== undefined ? { tsLinter: effectiveTsLinter } : {}),
+    agents: effectiveAgents,
     hooks: options.hooks,
     ci: options.ci,
     github: options.github,
@@ -625,8 +809,29 @@ export function syncTarget(options: SyncOptions): SyncResult {
 }
 
 function resolveSourceRelForManagedFile(targetRel: string): string | undefined {
+  if (targetRel.startsWith(".rules/hooks/")) {
+    return `agents/hooks/${targetRel.slice(".rules/hooks/".length)}`;
+  }
   if (targetRel.startsWith(".rules/")) {
     return `rules/${targetRel.slice(".rules/".length)}`;
+  }
+  if (targetRel.startsWith(".agents/skills/gitbutler/")) {
+    return `rules/core/git-butler-skill/${targetRel.slice(".agents/skills/gitbutler/".length)}`;
+  }
+  if (targetRel.startsWith(".agents/skills/")) {
+    return `skills/${targetRel.slice(".agents/skills/".length)}`;
+  }
+  if (targetRel === ".agents/hooks.json") {
+    return "templates/agents/antigravity/hooks.json";
+  }
+  if (targetRel === ".claude/settings.json") {
+    return "templates/agents/claude/settings.json";
+  }
+  if (targetRel === ".opencode/plugins/drktgh-rules.ts") {
+    return "templates/agents/opencode/drktgh-rules.ts";
+  }
+  if (targetRel === ".pi/extensions/drktgh-rules.ts") {
+    return "templates/agents/pi/drktgh-rules.ts";
   }
   if (targetRel.startsWith(".ast-grep/rules/")) {
     return `ast-grep/rules/${targetRel.slice(".ast-grep/rules/".length)}`;

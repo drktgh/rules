@@ -18,12 +18,12 @@ Unified personal engineering standards repository combining modular AI/human Mar
 # List available stacks
 bun run rules list
 
-# Initialize rules, ast-grep rules, hooks, GitHub files, and CI workflows in a target repo
-# (prompts interactively for Oxlint+Oxfmt vs. Biome when `ts` is selected in a TTY)
+# Initialize rules, ast-grep rules, hooks, agent adapters, GitHub files, and CI workflows
+# (prompts interactively for Oxlint+Oxfmt vs. Biome and agent adapters when run in a TTY)
 bun run rules init --stacks ts,effect --target ../my-app
 
-# Non-interactive or explicit TypeScript linter choice (`oxlint` or `biome`)
-bun run rules init --stacks ts,effect --ts-linter oxlint --templates --yes --target ../my-app
+# Non-interactive with explicit TypeScript linter and all 5 agent adapters
+bun run rules init --stacks ts,effect --ts-linter oxlint --agents all --templates --yes --target ../my-app
 
 # Include non-overwriting starter configs (README.md, CHANGELOG.md, release-please, .oxlintrc.json/.oxfmtrc.json or biome.json, etc.)
 bun run rules init --stacks go,rust --templates --target ../my-service
@@ -43,6 +43,10 @@ Synced repositories receive:
 - `.rules/<stack>/*.md` and a managed `<!-- drktgh/rules:start -->` block in `AGENTS.md` (preserving your custom notes outside the markers)
 - `.ast-grep/rules/<stack>/*.yml` and `sgconfig.yml`
 - `.githooks/commit-msg` (Conventional Commits subject + blank line + 72-char wrapped body) and `.githooks/pre-commit` (`ast-grep scan --error`)
+- **Cross-agent enforcement (`--agents antigravity,claude,codex,opencode,pi`)**:
+  - Shared zero-dep guard engine (`.rules/hooks/policy.ts`, `.rules/hooks/guard.ts`): hard-deny `PreToolUse` (raw `git` writes, `--no-hooks`, bad `but` branch/commit syntax, `.env`/private keys, catastrophic shell commands), single-file `ast-grep` `PostToolUse`, loop-safe `Stop`, and `SessionStart` context injection
+  - Thin adapters: `.agents/hooks.json` (Antigravity), `.claude/settings.json` + `CLAUDE.md` (Claude Code), `AGENTS.md` (Codex), `.opencode/plugins/drktgh-rules.ts` (OpenCode), `.pi/extensions/drktgh-rules.ts` (Pi)
+  - Stack-aware progressive-disclosure skills under `.agents/skills/` (`gitbutler`, `commit-craft`, `github-governance`, plus `effect-ts`, `go-standards`, `rust-standards`)
 - Standardized community files: `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml`, `.github/CODEOWNERS`, `.github/release.yml`, `.github/SUPPORT.md`, and stack-aware `.github/dependabot.yml`
 - `.github/workflows/rules-governance.yml` and `.github/workflows/release.yml`
 - `.rules.json` manifest
