@@ -3,7 +3,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { evaluateCommand, evaluateFilePath } from "../agents/hooks/policy.ts";
+import {
+  SECRET_ALLOW_MARKER,
+  evaluateCommand,
+  evaluateFileContent,
+  evaluateFilePath,
+} from "../agents/hooks/policy.ts";
 import { parseAgents, parseAgentsChoice } from "./stacks.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -158,6 +163,85 @@ describe("evaluateFilePath", () => {
     expect(evaluateFilePath(".env.example").allow).toBe(true);
     expect(evaluateFilePath(".env.template").allow).toBe(true);
     expect(evaluateFilePath("cli/index.ts").allow).toBe(true);
+  });
+});
+
+describe("evaluateFileContent secret guard", () => {
+  test("blocks high-confidence credential patterns without echoing secrets and respects opt-out marker", () => {
+    const samples: readonly string[] = [
+      ["ghp", "_", "A".repeat(36)].join(""),
+      ["github", "_pat_", "11ABCDEF_", "a".repeat(22)].join(""),
+      ["AKIA", "IOSFODNN7EXAMPLE"].join(""),
+      ["sk", "-ant-", "api03-", "x".repeat(24)].join(""),
+      ["sk", "-proj-", "abc123_", "y".repeat(24)].join(""),
+      ["sk", "_live_", "1234567890", "abcdefghij"].join(""),
+      ["xoxb", "-1234567890-abcdefghij"].join(""),
+      ["-----BEGIN ", "RSA PRIVATE KEY-----"].join(""),
+    ];
+
+    for (const secret of samples) {
+      const denied = evaluateFileContent(`const token = "${secret}";`, "src/cfg.ts");
+      expect(denied.allow).toBe(false);
+      if (!denied.allow) {
+        expect(denied.reason).not.toContain(secret);
+        expect(denied.reason).toContain("src/cfg.ts".split("/").pop() ?? "cfg.ts");
+      }
+
+      const exempted = evaluateFileContent(
+        `const token = "${secret}"; // ${SECRET_ALLOW_MARKER}`,
+        "src/cfg.test.ts",
+      );
+      expect(exempted.allow).toBe(true);
+    }
+  });
+
+  test("Antigravity and Claude PreToolUse deny writes/edits containing secrets", () => {
+    const fakeToken = ["ghp", "_", "Z".repeat(36)].join("");
+
+    const agyWrite = runGuard("antigravity", "PreToolUse", {
+      toolCall: {
+        name: "write_file",
+        args: { Path: "src/secret.ts", Content: `export const k = "${fakeToken}";\n` },
+      },
+    });
+    expect(agyWrite.status).toBe(0);
+    const parsedAgy = JSON.parse(agyWrite.stdout) as { decision: string; reason?: string };
+    expect(parsedAgy.decision).toBe("deny");
+    expect(parsedAgy.reason).toContain("GitHub token");
+
+    const agyEdit = runGuard("antigravity", "PreToolUse", {
+      toolCall: {
+        name: "edit_file",
+        args: {
+          Path: "src/secret.ts",
+          Edits: [{ Target: "old", Replacement: `export const k = "${fakeToken}";` }],
+        },
+      },
+    });
+    expect(agyEdit.status).toBe(0);
+    expect((JSON.parse(agyEdit.stdout) as { decision: string }).decision).toBe("deny");
+
+    const claudeEdit = runGuard("claude", "PreToolUse", {
+      tool_name: "Edit",
+      tool_input: {
+        file_path: "src/secret.ts",
+        new_string: `export const k = "${fakeToken}";`,
+      },
+    });
+    expect(claudeEdit.status).toBe(2);
+    expect(claudeEdit.stderr).toContain("GitHub token");
+
+    const agyExempt = runGuard("antigravity", "PreToolUse", {
+      toolCall: {
+        name: "write_file",
+        args: {
+          Path: "src/secret.test.ts",
+          Content: `export const k = "${fakeToken}"; // ${SECRET_ALLOW_MARKER}\n`,
+        },
+      },
+    });
+    expect(agyExempt.status).toBe(0);
+    expect(JSON.parse(agyExempt.stdout)).toEqual({ decision: "allow" });
   });
 });
 

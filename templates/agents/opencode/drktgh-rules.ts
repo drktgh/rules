@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   evaluateCommand,
+  evaluateFileContent,
   evaluateFilePath,
   runAstGrepScan,
 } from "../../.rules/hooks/policy.ts";
@@ -63,6 +64,21 @@ export default async function DrktghRulesPlugin(ctx: OpenCodeContext): Promise<{
             throw new Error(decision.reason);
           }
           if (input.tool === "write" || input.tool === "edit") {
+            for (const key of [
+              "content",
+              "newString",
+              "newText",
+              "replacement",
+              "new_string",
+            ] as const) {
+              const text = asString(args[key]);
+              if (text !== undefined && text.length > 0) {
+                const contentDecision = evaluateFileContent(text, filePath);
+                if (!contentDecision.allow) {
+                  throw new Error(contentDecision.reason);
+                }
+              }
+            }
             editedPaths.set(input.tool, filePath);
           }
         }

@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   evaluateCommand,
+  evaluateFileContent,
   evaluateFilePath,
   runAstGrepScan,
 } from "../../.rules/hooks/policy.ts";
@@ -59,6 +60,23 @@ export default function drktghRulesExtension(pi: PiExtensionApi): void {
         const decision = evaluateFilePath(filePath);
         if (!decision.allow) {
           return { block: true, reason: decision.reason };
+        }
+      }
+      if (event.toolName === "write" || event.toolName === "edit") {
+        for (const key of [
+          "content",
+          "newString",
+          "newText",
+          "replacement",
+          "new_string",
+        ] as const) {
+          const text = asString(event.input[key]);
+          if (text !== undefined && text.length > 0) {
+            const contentDecision = evaluateFileContent(text, filePath);
+            if (!contentDecision.allow) {
+              return { block: true, reason: contentDecision.reason };
+            }
+          }
         }
       }
     }

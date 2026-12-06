@@ -344,4 +344,62 @@ describe("E2E real git hooks and fork-contributor guardrails", () => {
       "deny",
     );
   });
+
+  test("pre-commit staged diff secret scan blocks leaked credentials and honors rules:allow-secret", () => {
+    const target = createTempDir();
+
+    expect(runCmd("git", ["init"], target).status).toBe(0);
+    expect(runCmd("git", ["config", "user.name", "Contributor"], target).status).toBe(0);
+    expect(
+      runCmd("git", ["config", "user.email", "contributor@example.com"], target).status,
+    ).toBe(0);
+
+    const initRes = runCmd(
+      "bun",
+      [
+        "run",
+        CLI_PATH,
+        "init",
+        "--stacks",
+        "core",
+        "--agents",
+        "none",
+        "--no-ci",
+        "--no-github",
+        "--yes",
+        "--target",
+        target,
+      ],
+      REPO_ROOT,
+    );
+    expect(initRes.status).toBe(0);
+
+    const syntheticSecret = ["ghp", "_", "Q".repeat(36)].join("");
+    fs.writeFileSync(
+      path.join(target, "config.txt"),
+      `TOKEN=${syntheticSecret}\n`,
+    );
+    expect(runCmd("git", ["add", "config.txt"], target).status).toBe(0);
+
+    const blocked = runCmd(
+      "git",
+      ["commit", "-m", "chore: add config fixture"],
+      target,
+    );
+    expect(blocked.status).not.toBe(0);
+    expect(blocked.stderr).toContain("hardcoded credential");
+
+    fs.writeFileSync(
+      path.join(target, "config.txt"),
+      `TOKEN=${syntheticSecret} # rules:allow-secret\n`,
+    );
+    expect(runCmd("git", ["add", "config.txt"], target).status).toBe(0);
+
+    const allowed = runCmd(
+      "git",
+      ["commit", "-m", "chore: add exempted test fixture"],
+      target,
+    );
+    expect(allowed.status).toBe(0);
+  });
 });

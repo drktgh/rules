@@ -5,6 +5,7 @@ import path from "node:path";
 import {
   buildSessionSummary,
   evaluateCommand,
+  evaluateFileContent,
   evaluateFilePath,
   runAstGrepScan,
 } from "./policy.ts";
@@ -157,6 +158,38 @@ function isWriteFileTool(toolName: string): boolean {
   );
 }
 
+function extractWriteContents(toolArgs: Record<string, unknown>): readonly string[] {
+  const chunks: string[] = [];
+  for (const key of [
+    "Content",
+    "content",
+    "Replacement",
+    "new_string",
+    "newText",
+    "newString",
+  ] as const) {
+    const val = asString(toolArgs[key]);
+    if (val !== undefined && val.length > 0) {
+      chunks.push(val);
+    }
+  }
+  const edits = toolArgs["Edits"];
+  if (Array.isArray(edits)) {
+    for (const item of edits) {
+      const rec = asRecord(item);
+      if (rec === undefined) {
+        continue;
+      }
+      const rep =
+        asString(rec["Replacement"]) ?? asString(rec["replacement"]);
+      if (rep !== undefined && rep.length > 0) {
+        chunks.push(rep);
+      }
+    }
+  }
+  return chunks;
+}
+
 function handlePreToolUse(
   payload: Record<string, unknown>,
   format: HookFormat,
@@ -189,6 +222,25 @@ function handlePreToolUse(
         }
         writeErr(decision.reason);
         return 2;
+      }
+    }
+
+    if (isWriteFileTool(toolName)) {
+      for (const chunk of extractWriteContents(toolArgs)) {
+        const contentDecision = evaluateFileContent(chunk, targetPath);
+        if (!contentDecision.allow) {
+          if (format === "antigravity") {
+            writeOut(
+              JSON.stringify({
+                decision: "deny",
+                reason: contentDecision.reason,
+              }),
+            );
+            return 0;
+          }
+          writeErr(contentDecision.reason);
+          return 2;
+        }
       }
     }
   }

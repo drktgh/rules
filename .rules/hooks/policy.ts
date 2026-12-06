@@ -61,6 +61,48 @@ const ALLOWED_ENV_NAMES = new Set<string>([
   ".env.template",
 ]);
 
+export const SECRET_ALLOW_MARKER = "rules:allow-secret";
+
+interface SecretPatternSpec {
+  readonly label: string;
+  readonly regex: RegExp;
+}
+
+const SECRET_PATTERNS: readonly SecretPatternSpec[] = [
+  {
+    label: "GitHub token",
+    regex: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/,
+  },
+  {
+    label: "GitHub fine-grained PAT",
+    regex: /\bgithub_pat_[A-Za-z0-9_]{22,}\b/,
+  },
+  {
+    label: "AWS access key ID",
+    regex: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  },
+  {
+    label: "Anthropic API key",
+    regex: /\bsk-ant-[A-Za-z0-9_-]{20,}\b/,
+  },
+  {
+    label: "OpenAI API key",
+    regex: /\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b/,
+  },
+  {
+    label: "Stripe live key",
+    regex: /\b[sr]k_live_[A-Za-z0-9]{20,}\b/,
+  },
+  {
+    label: "Slack token",
+    regex: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/,
+  },
+  {
+    label: "Private key header",
+    regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/,
+  },
+];
+
 interface ShellSegment {
   readonly tokens: readonly string[];
   readonly pipedToNext: boolean;
@@ -419,6 +461,38 @@ export function evaluateFilePath(filePath: string): PolicyDecision {
       allow: false,
       reason: `Access to sensitive secret file "${base}" is blocked by policy.`,
     };
+  }
+
+  return { allow: true };
+}
+
+/**
+ * Scans proposed file or edit content for high-confidence credential/key leaks.
+ * Lines containing `rules:allow-secret` are exempted for intentional test fixtures.
+ */
+export function evaluateFileContent(
+  content: string,
+  filePath?: string,
+): PolicyDecision {
+  const lines = content.split(/\r?\n/);
+  const target =
+    filePath !== undefined && filePath.length > 0
+      ? path.basename(filePath)
+      : "content";
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line === undefined || line.includes(SECRET_ALLOW_MARKER)) {
+      continue;
+    }
+    for (const spec of SECRET_PATTERNS) {
+      if (spec.regex.test(line)) {
+        return {
+          allow: false,
+          reason: `Blocked potential ${spec.label} secret in ${target} (line ${i + 1}). Remove the credential, read it from environment variables, or add '${SECRET_ALLOW_MARKER}' on that line if it is an intentional test fixture.`,
+        };
+      }
+    }
   }
 
   return { allow: true };
