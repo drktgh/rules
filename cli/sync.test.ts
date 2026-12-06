@@ -7,6 +7,7 @@ import {
   buildDependabotConfig,
   buildStarterCiWorkflow,
   checkStatus,
+  detectStacks,
   syncTarget,
 } from "./sync.ts";
 
@@ -499,5 +500,71 @@ describe("syncTarget and checkStatus", () => {
     });
 
     expect(fs.readFileSync(readmePath, "utf8")).toBe("# Custom Consumer App\n");
+  });
+
+  test("consumer AGENTS.md managed block includes Day-2 sync and doctor hints", () => {
+    const target = createTempDir();
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["core"],
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    const agentsMd = fs.readFileSync(path.join(target, "AGENTS.md"), "utf8");
+    expect(agentsMd).toContain("### Updating & Verifying Standards");
+    expect(agentsMd).toContain("bunx github:drktgh/rules sync");
+    expect(agentsMd).toContain("bunx github:drktgh/rules doctor");
+  });
+});
+
+describe("detectStacks", () => {
+  test("detects stacks from repo manifests and falls back cleanly", () => {
+    const emptyDir = createTempDir();
+    expect(detectStacks(emptyDir)).toEqual(["core"]);
+
+    const tsDir = createTempDir();
+    fs.writeFileSync(
+      path.join(tsDir, "package.json"),
+      JSON.stringify({ name: "plain-ts", dependencies: { bun: "1.0.0" } }),
+    );
+    expect(detectStacks(tsDir)).toEqual(["core", "ts"]);
+
+    const effectDir = createTempDir();
+    fs.writeFileSync(
+      path.join(effectDir, "package.json"),
+      JSON.stringify({ name: "effect-app", dependencies: { effect: "^3.0.0" } }),
+    );
+    expect(detectStacks(effectDir)).toEqual(["core", "ts", "effect"]);
+
+    const tsconfigDir = createTempDir();
+    fs.writeFileSync(path.join(tsconfigDir, "tsconfig.json"), "{}");
+    expect(detectStacks(tsconfigDir)).toEqual(["core", "ts"]);
+
+    const goDir = createTempDir();
+    fs.writeFileSync(path.join(goDir, "go.mod"), "module example.com/app\n");
+    expect(detectStacks(goDir)).toEqual(["core", "go"]);
+
+    const rustDir = createTempDir();
+    fs.writeFileSync(path.join(rustDir, "Cargo.toml"), "[package]\nname = \"app\"\n");
+    expect(detectStacks(rustDir)).toEqual(["core", "rust"]);
+
+    const polyDir = createTempDir();
+    fs.writeFileSync(
+      path.join(polyDir, "package.json"),
+      JSON.stringify({ devDependencies: { effect: "3.0.0" } }),
+    );
+    fs.writeFileSync(path.join(polyDir, "go.mod"), "module example.com/poly\n");
+    fs.writeFileSync(path.join(polyDir, "Cargo.toml"), "[package]\nname = \"poly\"\n");
+    expect(detectStacks(polyDir)).toEqual(["core", "ts", "effect", "go", "rust"]);
+
+    const malformedDir = createTempDir();
+    fs.writeFileSync(path.join(malformedDir, "package.json"), "{not-valid-json");
+    expect(detectStacks(malformedDir)).toEqual(["core", "ts"]);
   });
 });

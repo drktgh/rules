@@ -402,4 +402,44 @@ describe("E2E real git hooks and fork-contributor guardrails", () => {
     );
     expect(allowed.status).toBe(0);
   });
+
+  test("init auto-detects stacks without --stacks and prints onboarding next steps", () => {
+    const target = createTempDir();
+    fs.writeFileSync(
+      path.join(target, "package.json"),
+      JSON.stringify({
+        name: "auto-detect-app",
+        dependencies: { effect: "^3.0.0" },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(target, "Cargo.toml"),
+      '[package]\nname = "auto-detect-app"\nversion = "0.1.0"\n',
+    );
+
+    const initRes = runCmd(
+      "bun",
+      [
+        "run",
+        CLI_PATH,
+        "init",
+        "--yes",
+        "--no-hooks",
+        "--no-ci",
+        "--no-github",
+        "--target",
+        target,
+      ],
+      REPO_ROOT,
+    );
+    expect(initRes.status).toBe(0);
+    expect(initRes.stdout).toContain("Detected stacks: core, ts, effect, rust");
+    expect(initRes.stdout).toContain("Next steps:");
+    expect(initRes.stdout).toContain("Managed vs. Yours to edit:");
+
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(target, ".rules.json"), "utf8"),
+    ) as { stacks: string[] };
+    expect(manifest.stacks).toEqual(["core", "ts", "effect", "rust"]);
+  });
 });
