@@ -3,6 +3,14 @@
   "version": "0.2.0",
   "private": false,
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/drktgh/rules.git"
+  },
+  "homepage": "https://github.com/drktgh/rules#readme",
+  "bugs": {
+    "url": "https://github.com/drktgh/rules/issues"
+  },
   "type": "module",
   "files": [
     "cli",
