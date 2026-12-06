@@ -7,7 +7,7 @@ Unified personal engineering standards repository combining modular AI/human Mar
 | Stack | Includes | What it enforces |
 | --- | --- | --- |
 | `core` | Always included | GitButler (`but`) workflow, Conventional Commits (subject + 72-char wrapped body), CI hardening, GitHub governance |
-| `ts` | `core` | Bun-first strict TypeScript, Biome config, no `any` / `!` / `console.log` |
+| `ts` | `core` | Bun-first strict TypeScript, Oxlint + Oxfmt (default) or Biome, no `any` / `!` / `console.log` |
 | `effect` | `core`, `ts` | Effect-TS idioms (`effect.solutions`, `effect.website/llms.txt`, `@effect/language-service`), no `throw` / `try-catch` / `new Promise` |
 | `go` | `core` | Strict Go (`log/slog`, `golangci-lint`, `go test -race`), no `panic` / `fmt.Print*` / `context.TODO()` |
 | `rust` | `core` | Strict Rust (mandatory `tracing`, pedantic clippy), no `.unwrap()` / `dbg!()` / `todo!()` / `println!()` / `log::*` |
@@ -19,9 +19,13 @@ Unified personal engineering standards repository combining modular AI/human Mar
 bun run rules list
 
 # Initialize rules, ast-grep rules, hooks, GitHub files, and CI workflows in a target repo
+# (prompts interactively for Oxlint+Oxfmt vs. Biome when `ts` is selected in a TTY)
 bun run rules init --stacks ts,effect --target ../my-app
 
-# Include non-overwriting starter configs (README.md, CHANGELOG.md, release-please, biome.json, etc.)
+# Non-interactive or explicit TypeScript linter choice (`oxlint` or `biome`)
+bun run rules init --stacks ts,effect --ts-linter oxlint --templates --yes --target ../my-app
+
+# Include non-overwriting starter configs (README.md, CHANGELOG.md, release-please, .oxlintrc.json/.oxfmtrc.json or biome.json, etc.)
 bun run rules init --stacks go,rust --templates --target ../my-service
 
 # Provision GitHub repo settings, security flags, standard labels, and branch/tag rulesets via gh

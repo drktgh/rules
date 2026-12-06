@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { resolveStacks } from "./stacks.ts";
+import { parseLinterChoice, resolveStacks } from "./stacks.ts";
 import { buildDependabotConfig, checkStatus, syncTarget } from "./sync.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -60,6 +60,17 @@ describe("syncTarget and checkStatus", () => {
     ).toBe(true);
     expect(
       fs.existsSync(path.join(target, ".rules/core/github.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".rules/core/git-butler-skill/SKILL.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(
+          target,
+          ".rules/core/git-butler-skill/references/reference.md",
+        ),
+      ),
     ).toBe(true);
     expect(
       fs.existsSync(path.join(target, ".rules/typescript/rules.md")),
@@ -251,5 +262,51 @@ describe("syncTarget and checkStatus", () => {
     expect(config).toContain("package-ecosystem: gomod");
     expect(config).toContain("package-ecosystem: cargo");
     expect(config).not.toContain("package-ecosystem: bun");
+  });
+
+  test("parseLinterChoice defaults to oxlint and supports biome", () => {
+    expect(parseLinterChoice("")).toBe("oxlint");
+    expect(parseLinterChoice("1")).toBe("oxlint");
+    expect(parseLinterChoice("oxlint")).toBe("oxlint");
+    expect(parseLinterChoice("2")).toBe("biome");
+    expect(parseLinterChoice("biome")).toBe("biome");
+    expect(() => parseLinterChoice("eslint")).toThrow("Invalid choice");
+  });
+
+  test("templates copy oxlint + oxfmt by default and biome when selected", () => {
+    const oxlintTarget = createTempDir();
+    const oxlintRes = syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: oxlintTarget,
+      stacks: ["ts"],
+      tsLinter: "oxlint",
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: true,
+      force: false,
+      dryRun: false,
+    });
+    expect(oxlintRes.manifest.tsLinter).toBe("oxlint");
+    expect(fs.existsSync(path.join(oxlintTarget, ".oxlintrc.json"))).toBe(true);
+    expect(fs.existsSync(path.join(oxlintTarget, ".oxfmtrc.json"))).toBe(true);
+    expect(fs.existsSync(path.join(oxlintTarget, "biome.json"))).toBe(false);
+
+    const biomeTarget = createTempDir();
+    const biomeRes = syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: biomeTarget,
+      stacks: ["ts"],
+      tsLinter: "biome",
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: true,
+      force: false,
+      dryRun: false,
+    });
+    expect(biomeRes.manifest.tsLinter).toBe("biome");
+    expect(fs.existsSync(path.join(biomeTarget, "biome.json"))).toBe(true);
+    expect(fs.existsSync(path.join(biomeTarget, ".oxlintrc.json"))).toBe(false);
   });
 });

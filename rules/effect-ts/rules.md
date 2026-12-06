@@ -38,3 +38,56 @@ Before guessing Effect APIs or combinator signatures, consult the official LLM-r
    - Execute top-level programs with `BunRuntime.runMain(program)` (or `NodeRuntime.runMain(program)`) so `SIGINT`/interruption and resource finalization work cleanly.
 7. **Testing**:
    - Use `@effect/vitest` (or Bun tests backed by a managed `ManagedRuntime` and `TestClock`) instead of mocking internals ad-hoc.
+
+## Examples
+
+### Good
+
+```ts
+import { BunRuntime } from "@effect/platform-bun";
+import { Context, Effect, Layer, Schema } from "effect";
+
+class FetchError extends Schema.TaggedError<FetchError>()("FetchError", {
+  url: Schema.String,
+  cause: Schema.Unknown,
+}) {}
+
+class UsersRepo extends Context.Tag("UsersRepo")<
+  UsersRepo,
+  {
+    readonly findById: (id: string) => Effect.Effect<string, FetchError>;
+  }
+>() {}
+
+const UsersRepoLive = Layer.succeed(UsersRepo, {
+  findById: (id) =>
+    Effect.tryPromise({
+      try: (signal) => fetch(`/api/users/${id}`, { signal }).then((r) => r.text()),
+      catch: (cause) => new FetchError({ url: `/api/users/${id}`, cause }),
+    }),
+});
+
+const program = Effect.gen(function* () {
+  const repo = yield* UsersRepo;
+  const raw = yield* repo.findById("42");
+  return yield* Effect.succeed(raw).pipe(Effect.map((text) => text.trim()));
+}).pipe(
+  Effect.catchTag("FetchError", (err) => Effect.logError(`Failed ${err.url}`)),
+  Effect.provide(UsersRepoLive),
+);
+
+BunRuntime.runMain(program);
+```
+
+### Bad
+
+```ts
+// Fails effect/no-try-catch, effect/no-raw-throw, effect/no-new-promise, and tacit style
+async function badFetch(id: string): Promise<string> {
+  try {
+    return await new Promise((resolve) => resolve(id));
+  } catch {
+    throw new Error("failed");
+  }
+}
+```

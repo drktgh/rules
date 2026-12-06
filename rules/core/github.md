@@ -59,3 +59,39 @@ Apply all GitHub settings, security controls, labels, and rulesets in one idempo
 ```sh
 bun run rules github apply --repo owner/name
 ```
+
+## Examples
+
+### Good PR Title & Body
+
+```markdown
+Title: feat(ts): support interactive oxlint or biome selection
+
+## Summary
+
+Adds `--ts-linter <oxlint|biome>` and an interactive TTY prompt during
+`rules init` so projects can pick Oxlint + Oxfmt (default) or Biome.
+
+## Related Issues
+
+Closes #18
+
+## Testing & Verification
+
+- [x] Added or updated unit/integration tests
+- [x] Ran `ast-grep scan --error` with zero findings
+- [x] Verified commit subjects and PR title follow Conventional Commits
+```
+
+### SemVer Tags
+
+- **Good**: `v0.1.0`, `v1.2.3`, `v2.0.0-rc.1`
+- **Bad**: `1.2.3` (missing `v` prefix), `release-1` (not SemVer), `v1.2` (missing patch version)
+
+### Applying Governance With Custom Status Checks
+
+```sh
+bun run rules github apply \
+  --repo drktgh/rules \
+  --checks "commits / Validate Conventional Commits,Test and Scan ast-grep Rules,CLI Tests and Build Check"
+```

@@ -1,6 +1,6 @@
 # GitButler (`but`) Workflow Rules
 
-Use GitButler CLI (`but` 0.23+) as the primary version-control interface in every repository initialized with GitButler.
+Use GitButler CLI (`but` 0.23+) as the primary version-control interface in every repository initialized with GitButler. For the full command, CLI-ID, and workflow reference, see [GitButler CLI Skill](git-butler-skill/SKILL.md).
 
 ## Required `but` Commands
 
@@ -44,10 +44,41 @@ On a brand-new repository whose remote has no `main` branch yet, `but push` cann
 
 Name virtual and stacked branches using `<type>/<short-slug>` in lowercase kebab-case matching Conventional Commit types:
 
-- `feat/github-governance`
-- `fix/hook-body-wrap`
+### Good Branch Names
+
+- `feat/oxlint-config`
+- `fix/commit-msg-wrap`
 - `docs/security-policy`
-- `refactor/sync-manifest`
+- `refactor/sync-engine`
+- `ci/pin-action-shas`
+- `chore/update-bun`
+
+### Bad Branch Names
+
+- `new-feature` (missing `<type>/` prefix)
+- `Feature/Oxlint` (uppercase characters)
+- `wip` (non-descriptive, missing prefix)
+- `fix_bug_123` (underscores instead of `<type>/<slug>`)
+
+## Workflow Examples
+
+Fast-path selective commit onto a new branch:
+
+```sh
+but diff
+but commit -b feat/oxlint-config -m "feat(ts): add oxlint template" uvw:2e4
+```
+
+Stacked PR workflow with auto-merge and post-merge sync:
+
+```sh
+but branch new feat/base-types
+but commit -m "feat(cli): extract linter option type"
+but pr new
+but pr auto-merge
+# After PR merges on GitHub:
+but pull
+```
 
 ## GitHub Forge Integration (`but pr`)
 

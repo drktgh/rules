@@ -1,7 +1,15 @@
 #!/usr/bin/env bun
 import path from "node:path";
+import { createInterface } from "node:readline/promises";
 import { applyGitHubGovernance } from "./github.ts";
-import { STACKS, STACK_ORDER } from "./stacks.ts";
+import {
+  STACKS,
+  STACK_ORDER,
+  type TsLinter,
+  parseLinterChoice,
+  parseTsLinter,
+  resolveStacks,
+} from "./stacks.ts";
 import {
   checkStatus,
   loadTargetManifest,
@@ -21,8 +29,8 @@ function printHelp(): void {
 
 Usage:
   rules list
-  rules init --stacks <csv> [--target <dir>] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--dry-run]
-  rules sync [--target <dir>] [--force] [--dry-run]
+  rules init --stacks <csv> [--target <dir>] [--ts-linter <oxlint|biome>] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--yes] [--dry-run]
+  rules sync [--target <dir>] [--ts-linter <oxlint|biome>] [--force] [--dry-run]
   rules status [--target <dir>]
   rules github apply [--repo <owner/name>] [--checks <csv>] [--dry-run]
   rules --help
@@ -35,23 +43,26 @@ Commands:
   github apply  Apply standard GitHub settings, security, labels, and rulesets via gh
 
 Options:
-  --stacks <csv>   Comma-separated stacks (e.g. ts,effect or go,rust)
-  --target <dir>   Target repository directory (default: current directory)
-  --repo <slug>    GitHub repository (<owner/name>) for "github apply"
-  --checks <csv>   Required status check names for "protect-main" ruleset
-  --no-hooks       Skip syncing .githooks/ and configuring core.hooksPath
-  --no-ci          Skip syncing .github/workflows/{rules-governance,release}.yml
-  --no-github      Skip syncing community files (CONTRIBUTING, SECURITY, .github/*)
-  --templates      Also copy stack & repo starter configs (README, biome.json, etc.)
-  --force          Overwrite existing template files when --templates is set
-  --dry-run        Print planned operations without writing files or calling mutations
-  -h, --help       Show this help message`);
+  --stacks <csv>          Comma-separated stacks (e.g. ts,effect or go,rust)
+  --target <dir>          Target repository directory (default: current directory)
+  --ts-linter <linter>    TypeScript linter & formatter: oxlint (default) or biome
+  --repo <slug>           GitHub repository (<owner/name>) for "github apply"
+  --checks <csv>          Required status check names for "protect-main" ruleset
+  --no-hooks              Skip syncing .githooks/ and configuring core.hooksPath
+  --no-ci                 Skip syncing .github/workflows/{rules-governance,release}.yml
+  --no-github             Skip syncing community files (CONTRIBUTING, SECURITY, .github/*)
+  --templates             Also copy stack & repo starter configs (.oxlintrc.json / biome.json, etc.)
+  --force                 Overwrite existing template files when --templates is set
+  -y, --yes               Accept defaults without interactive prompts
+  --dry-run               Print planned operations without writing files or calling mutations
+  -h, --help              Show this help message`);
 }
 
 interface ParsedArgs {
   readonly command: string;
   readonly subcommand?: string;
   readonly stacksCsv?: string;
+  readonly tsLinter?: TsLinter;
   readonly repo?: string;
   readonly checksCsv?: string;
   readonly targetDir: string;
@@ -60,6 +71,7 @@ interface ParsedArgs {
   readonly github: boolean;
   readonly templates: boolean;
   readonly force: boolean;
+  readonly yes: boolean;
   readonly dryRun: boolean;
   readonly help: boolean;
 }
@@ -68,6 +80,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let command = "";
   let subcommand: string | undefined;
   let stacksCsv: string | undefined;
+  let tsLinter: TsLinter | undefined;
   let repo: string | undefined;
   let checksCsv: string | undefined;
   let targetDir = process.cwd();
@@ -76,6 +89,7 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let github = true;
   let templates = false;
   let force = false;
+  let yes = false;
   let dryRun = false;
   let help = false;
 
@@ -87,6 +101,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
 
     if (arg === "-h" || arg === "--help") {
       help = true;
+      continue;
+    }
+    if (arg === "-y" || arg === "--yes") {
+      yes = true;
       continue;
     }
     if (arg === "--no-hooks") {
@@ -119,6 +137,15 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
         throw new Error("Missing value for --stacks");
       }
       stacksCsv = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--ts-linter") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --ts-linter");
+      }
+      tsLinter = parseTsLinter(next);
       i += 1;
       continue;
     }
@@ -168,10 +195,12 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     github,
     templates,
     force,
+    yes,
     dryRun,
     help,
     ...(subcommand !== undefined ? { subcommand } : {}),
     ...(stacksCsv !== undefined ? { stacksCsv } : {}),
+    ...(tsLinter !== undefined ? { tsLinter } : {}),
     ...(repo !== undefined ? { repo } : {}),
     ...(checksCsv !== undefined ? { checksCsv } : {}),
   };
@@ -208,7 +237,23 @@ function printSyncSummary(
   }
 }
 
-function main(): number {
+async function promptTsLinter(): Promise<TsLinter> {
+  writeOut("Select TypeScript linter & formatter:");
+  writeOut("  1) oxlint + oxfmt (recommended default)");
+  writeOut("  2) biome");
+  const rl = createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  try {
+    const answer = await rl.question("Choice [1]: ");
+    return parseLinterChoice(answer);
+  } finally {
+    rl.close();
+  }
+}
+
+async function main(): Promise<number> {
   const repoRoot = path.resolve(import.meta.dir, "..");
   const args = parseCliArgs(process.argv.slice(2));
 
@@ -225,10 +270,21 @@ function main(): number {
     case "init": {
       const stacks =
         args.stacksCsv !== undefined ? args.stacksCsv.split(",") : ["core"];
+      const resolved = resolveStacks(stacks);
+      const shouldPrompt =
+        resolved.includes("ts") &&
+        args.tsLinter === undefined &&
+        !args.yes &&
+        process.stdin.isTTY === true &&
+        process.stdout.isTTY === true;
+      const tsLinter = shouldPrompt
+        ? await promptTsLinter()
+        : args.tsLinter;
       const result = syncTarget({
         repoRoot,
         targetDir: args.targetDir,
         stacks,
+        ...(tsLinter !== undefined ? { tsLinter } : {}),
         hooks: args.hooks,
         ci: args.ci,
         github: args.github,
@@ -245,10 +301,12 @@ function main(): number {
         args.stacksCsv !== undefined
           ? args.stacksCsv.split(",")
           : existing.stacks;
+      const tsLinter = args.tsLinter ?? existing.tsLinter;
       const result = syncTarget({
         repoRoot,
         targetDir: args.targetDir,
         stacks,
+        ...(tsLinter !== undefined ? { tsLinter } : {}),
         hooks: existing.hooks,
         ci: existing.ci,
         github: existing.github,
@@ -306,7 +364,7 @@ function main(): number {
 }
 
 try {
-  process.exitCode = main();
+  process.exitCode = await main();
 } catch (err: unknown) {
   const message = err instanceof Error ? err.message : String(err);
   writeErr(`error: ${message}`);

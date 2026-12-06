@@ -5,6 +5,8 @@ import {
   type RuleDocRef,
   STACKS,
   type StackId,
+  TS_LINTER_TEMPLATES,
+  type TsLinter,
   resolveStacks,
 } from "./stacks.ts";
 
@@ -17,6 +19,7 @@ export interface RulesManifest {
   readonly schemaVersion: 1;
   readonly source: "drktgh/rules";
   readonly stacks: readonly StackId[];
+  readonly tsLinter?: TsLinter;
   readonly hooks: boolean;
   readonly ci: boolean;
   readonly github: boolean;
@@ -28,6 +31,7 @@ export interface SyncOptions {
   readonly repoRoot: string;
   readonly targetDir: string;
   readonly stacks: readonly string[];
+  readonly tsLinter?: TsLinter;
   readonly hooks: boolean;
   readonly ci: boolean;
   readonly github: boolean;
@@ -126,10 +130,17 @@ function readManifestIfExists(targetDir: string): RulesManifest | undefined {
     (item): item is string => typeof item === "string",
   );
 
+  const rawTsLinter = obj["tsLinter"];
+  const tsLinter: TsLinter | undefined =
+    rawTsLinter === "oxlint" || rawTsLinter === "biome"
+      ? rawTsLinter
+      : undefined;
+
   return {
     schemaVersion: 1,
     source: "drktgh/rules",
     stacks: resolveStacks(stackNames),
+    ...(tsLinter !== undefined ? { tsLinter } : {}),
     hooks: typeof obj["hooks"] === "boolean" ? obj["hooks"] : true,
     ci: typeof obj["ci"] === "boolean" ? obj["ci"] : true,
     github: typeof obj["github"] === "boolean" ? obj["github"] : true,
@@ -152,19 +163,32 @@ function buildAgentsManagedBlock(
   stacks: readonly StackId[],
   ruleDocs: readonly RuleDocRef[],
   hasAstGrep: boolean,
+  hasButSkill: boolean,
+  tsLinter: TsLinter | undefined,
 ): string {
   const lines: string[] = [
     MANAGED_START,
     "## Engineering Standards (`drktgh/rules`)",
     "",
     `Active stacks: \`${stacks.join("`, `")}\``,
-    "",
-    "Follow the rules in the synced files below:",
-    "",
   ];
+
+  if (tsLinter !== undefined) {
+    lines.push(
+      `TypeScript linter & formatter: \`${tsLinter === "oxlint" ? "oxlint + oxfmt" : "biome"}\``,
+    );
+  }
+
+  lines.push("", "Follow the rules in the synced files below:", "");
 
   for (const doc of ruleDocs) {
     lines.push(`- [${doc.title}](${doc.target}): ${doc.summary}`);
+  }
+
+  if (hasButSkill) {
+    lines.push(
+      "- [GitButler CLI Skill](.rules/core/git-butler-skill/SKILL.md): Complete `but` CLI command, ID, and workflow reference.",
+    );
   }
 
   if (hasAstGrep) {
@@ -311,6 +335,23 @@ function removeEmptyParentDirs(startDir: string, stopDir: string): void {
   }
 }
 
+function listFilesRecursive(dirPath: string): readonly string[] {
+  const collected: string[] = [];
+  const entries = fs.readdirSync(dirPath, { withFileTypes: true });
+  entries.sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
+    const absEntry = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      for (const nested of listFilesRecursive(absEntry)) {
+        collected.push(path.posix.join(entry.name, nested));
+      }
+    } else if (entry.isFile()) {
+      collected.push(entry.name);
+    }
+  }
+  return collected;
+}
+
 /**
  * Syncs selected engineering standards, AST rules, hooks, CI workflow, and
  * `AGENTS.md` managed block into `targetDir`.
@@ -318,11 +359,15 @@ function removeEmptyParentDirs(startDir: string, stopDir: string): void {
 export function syncTarget(options: SyncOptions): SyncResult {
   const resolvedStacks = resolveStacks(options.stacks);
   const previousManifest = readManifestIfExists(options.targetDir);
+  const effectiveTsLinter: TsLinter | undefined = resolvedStacks.includes("ts")
+    ? (options.tsLinter ?? previousManifest?.tsLinter ?? "oxlint")
+    : undefined;
 
   const operations: PlannedWrite[] = [];
   const managedFiles: string[] = [];
   const ruleDocs: RuleDocRef[] = [];
   const astDirs: string[] = [];
+  let hasButSkill = false;
 
   for (const stackId of resolvedStacks) {
     const stack = STACKS[stackId];
@@ -338,6 +383,33 @@ export function syncTarget(options: SyncOptions): SyncResult {
         }),
       );
       managedFiles.push(doc.target);
+    }
+
+    if (stack.ruleDirs !== undefined) {
+      for (const ruleDir of stack.ruleDirs) {
+        const srcRoot = path.join(options.repoRoot, "rules", ruleDir);
+        if (!fs.existsSync(srcRoot)) {
+          continue;
+        }
+        for (const relFile of listFilesRecursive(srcRoot)) {
+          const srcRel = path.posix.join("rules", ruleDir, relFile);
+          const dstRel = path.posix.join(".rules", ruleDir, relFile);
+          if (dstRel === ".rules/core/git-butler-skill/SKILL.md") {
+            hasButSkill = true;
+          }
+          const content = fs.readFileSync(
+            path.join(options.repoRoot, srcRel),
+            "utf8",
+          );
+          operations.push(
+            writeTextFile(options.targetDir, dstRel, content, {
+              dryRun: options.dryRun,
+              sourceRelPath: srcRel,
+            }),
+          );
+          managedFiles.push(dstRel);
+        }
+      }
     }
 
     if (stack.astGrepDir !== undefined) {
@@ -381,7 +453,11 @@ export function syncTarget(options: SyncOptions): SyncResult {
     }
 
     if (options.templates) {
-      for (const tpl of stack.templates) {
+      const templatesToCopy =
+        stackId === "ts" && effectiveTsLinter !== undefined
+          ? [...stack.templates, ...TS_LINTER_TEMPLATES[effectiveTsLinter]]
+          : stack.templates;
+      for (const tpl of templatesToCopy) {
         const content = fs.readFileSync(
           path.join(options.repoRoot, tpl.source),
           "utf8",
@@ -476,6 +552,8 @@ export function syncTarget(options: SyncOptions): SyncResult {
     resolvedStacks,
     ruleDocs,
     astDirs.length > 0,
+    hasButSkill,
+    effectiveTsLinter,
   );
   const renderedAgents = renderAgentsFile(existingAgents, managedBlock);
   operations.push(
@@ -507,6 +585,7 @@ export function syncTarget(options: SyncOptions): SyncResult {
     schemaVersion: 1,
     source: "drktgh/rules",
     stacks: resolvedStacks,
+    ...(effectiveTsLinter !== undefined ? { tsLinter: effectiveTsLinter } : {}),
     hooks: options.hooks,
     ci: options.ci,
     github: options.github,

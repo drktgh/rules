@@ -19,3 +19,32 @@
    - **Banned** (`ast-grep`: `go/no-context-todo`): `context.TODO()`. Restrict `context.Background()` to `main()`, top-level entrypoints, and tests.
 4. **Resource Safety**:
    - Always `defer` cleanup (`rows.Close()`, `resp.Body.Close()`, `cancel()`), and bound goroutine lifetimes with `context.Context` or `errgroup.Group`.
+
+## Examples
+
+### Good
+
+```go
+func loadUser(ctx context.Context, logger *slog.Logger, id string) error {
+	if id == "" {
+		return errors.New("user id must not be empty")
+	}
+	if err := fetchFromStore(ctx, id); err != nil {
+		return fmt.Errorf("load user %s: %w", id, err)
+	}
+	logger.InfoContext(ctx, "user loaded", "user_id", id)
+	return nil
+}
+```
+
+### Bad
+
+```go
+// Fails go/no-fmt-println, go/no-context-todo, and go/no-panic
+func loadUserBad(id string) {
+	fmt.Println("loading user", id)
+	if err := fetchFromStore(context.TODO(), id); err != nil {
+		panic(err)
+	}
+}
+```

@@ -1,8 +1,59 @@
 export type StackId = "core" | "ts" | "effect" | "go" | "rust";
 
+export type TsLinter = "oxlint" | "biome";
+
 export interface TemplateMapping {
   readonly source: string;
   readonly target: string;
+}
+
+export const TS_LINTER_TEMPLATES: Record<TsLinter, readonly TemplateMapping[]> = {
+  oxlint: [
+    {
+      source: "templates/typescript/.oxlintrc.json",
+      target: ".oxlintrc.json",
+    },
+    {
+      source: "templates/typescript/.oxfmtrc.json",
+      target: ".oxfmtrc.json",
+    },
+  ],
+  biome: [
+    {
+      source: "templates/typescript/biome.json",
+      target: "biome.json",
+    },
+  ],
+};
+
+/**
+ * Validates a `--ts-linter` flag value (`oxlint` or `biome`).
+ */
+export function parseTsLinter(value: string): TsLinter {
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "oxlint" || normalized === "biome") {
+    return normalized;
+  }
+  throw new Error(
+    `Unknown TypeScript linter "${value}". Valid choices: oxlint, biome`,
+  );
+}
+
+/**
+ * Parses interactive prompt input for TypeScript linter selection.
+ * Blank or `"1"` selects `oxlint`; `"2"` selects `biome`.
+ */
+export function parseLinterChoice(input: string): TsLinter {
+  const normalized = input.trim().toLowerCase();
+  if (normalized === "" || normalized === "1" || normalized === "oxlint") {
+    return "oxlint";
+  }
+  if (normalized === "2" || normalized === "biome") {
+    return "biome";
+  }
+  throw new Error(
+    `Invalid choice "${input}". Enter 1 (oxlint) or 2 (biome).`,
+  );
 }
 
 export interface RuleDocRef {
@@ -17,6 +68,7 @@ export interface StackDefinition {
   readonly description: string;
   readonly dependsOn: readonly StackId[];
   readonly ruleDocs: readonly RuleDocRef[];
+  readonly ruleDirs?: readonly string[];
   readonly astGrepDir?: string;
   readonly templates: readonly TemplateMapping[];
 }
@@ -60,6 +112,7 @@ export const STACKS: Record<StackId, StackDefinition> = {
         summary: "Community files, squash-only PRs, protected main & v* tags, release-please, SHA-pinned CI.",
       },
     ],
+    ruleDirs: ["core/git-butler-skill"],
     templates: [
       {
         source: "templates/github/README.template.md",
@@ -85,23 +138,18 @@ export const STACKS: Record<StackId, StackDefinition> = {
   },
   ts: {
     id: "ts",
-    description: "Bun-first strict TypeScript rules, Biome config, and AST checks",
+    description: "Bun-first strict TypeScript rules (Oxlint+Oxfmt or Biome) and AST checks",
     dependsOn: ["core"],
     ruleDocs: [
       {
         source: "rules/typescript/rules.md",
         target: ".rules/typescript/rules.md",
         title: "TypeScript Rules",
-        summary: "Bun-first, strict compiler flags, no `any`, no `!`, no `console.log`.",
+        summary: "Bun-first, strict compiler flags, Oxlint+Oxfmt or Biome, no `any`, no `!`, no `console.log`.",
       },
     ],
     astGrepDir: "typescript",
-    templates: [
-      {
-        source: "templates/typescript/biome.json",
-        target: "biome.json",
-      },
-    ],
+    templates: [],
   },
   effect: {
     id: "effect",

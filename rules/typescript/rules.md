@@ -3,7 +3,7 @@
 ## Toolchain & Runtime
 
 - **Runtime & package manager**: Prefer **Bun** (`bun`, `bun test`, `bunx`).
-- **Formatter & linter**: Use **Biome** or **Oxlint** with strict rules enabled.
+- **Formatter & linter**: Prefer **Oxlint + Oxfmt** (`bunx oxlint --deny-warnings`, `bunx oxfmt --check .` via `.oxlintrc.json` and `.oxfmtrc.json`), or **Biome** (`bunx biome check .` via `biome.json`) when selected via `--ts-linter biome`.
 - **Compiler strictness**: Enable `"strict": true`, `"noUncheckedIndexedAccess": true`, and `"exactOptionalPropertyTypes": true` in `tsconfig.json`.
 
 ## Language & Style Rules
@@ -14,3 +14,40 @@
 4. **Immutability by default**: Prefer `readonly` properties, `ReadonlyArray<T>`, and `as const` over mutable structures.
 5. **Discriminated unions over booleans**: Model mutually exclusive states with tagged/discriminated unions rather than optional fields or boolean flags.
 6. **Explicit error handling**: Never swallow errors silently.
+
+## Examples
+
+### Good
+
+```ts
+type LoadResult =
+  | { readonly ok: true; readonly value: string }
+  | { readonly ok: false; readonly reason: string };
+
+function readKey(bag: ReadonlyMap<string, string>, key: string): LoadResult {
+  const value = bag.get(key);
+  if (value === undefined) {
+    return { ok: false, reason: `Missing key: ${key}` };
+  }
+  return { ok: true, value };
+}
+
+function parseJson(raw: unknown): string {
+  if (typeof raw !== "string") {
+    throw new TypeError("Expected string payload");
+  }
+  return raw.trim();
+}
+
+process.stdout.write(`${parseJson("  ready  ")}\n`);
+```
+
+### Bad
+
+```ts
+// Fails ts/no-explicit-any, ts/no-non-null-assertion, and ts/no-console-log
+function badRead(bag: Map<string, any>, key: string): string {
+  console.log("reading", key);
+  return bag.get(key)!;
+}
+```

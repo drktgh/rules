@@ -48,3 +48,69 @@ Use standard trailers at the end of the commit message after a blank line:
 - `BREAKING CHANGE: <summary>` — Documents incompatible API/CLI/behavior changes.
 - `Closes #<n>` — Links and auto-closes an issue when merged into the default branch.
 - `Refs #<n>` — References a related issue without closing it.
+
+## Examples
+
+### Good
+
+Trivial single-line commit:
+
+```text
+docs(readme): add oxlint and biome setup commands
+```
+
+Non-trivial commit with blank line, 72-char wrapped "why" body, and trailer:
+
+```text
+fix(hook): exempt URLs and trailers from body wrap limit
+
+Long reference URLs and Git trailers frequently exceed 72 characters
+and cannot be split across lines without breaking tooling. Exempting
+those lines preserves readable prose wrapping without false positives.
+
+Closes #42
+```
+
+Breaking change commit:
+
+```text
+feat(cli)!: default TypeScript linter to oxlint
+
+Switch the default linter template from Biome to Oxlint + Oxfmt while
+keeping Biome selectable via --ts-linter biome.
+
+BREAKING CHANGE: Non-interactive `rules init --stacks ts` now writes
+`.oxlintrc.json` and `.oxfmtrc.json` unless `--ts-linter biome` is set.
+```
+
+Body with exempt fenced code block:
+
+```text
+docs(ts): document oxlint and oxfmt verification scripts
+
+```sh
+bunx oxlint --deny-warnings && bunx oxfmt --check .
+```
+```
+
+### Bad
+
+```text
+# Fails: trailing period on subject
+feat(cli): add sync command.
+
+# Fails: past tense instead of imperative mood
+feat(cli): added sync command
+
+# Fails: missing type/scope prefix and vague subject
+fix: stuff
+
+# Fails: missing blank line between subject and body
+fix(sync): handle empty manifest
+The manifest reader crashed when files was omitted.
+
+# Fails: prose body line exceeds 72 characters
+feat(ci): add workflow
+
+This prose sentence is intentionally longer than seventy-two characters so the commit-msg hook rejects it.
+```
