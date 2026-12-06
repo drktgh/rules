@@ -28,7 +28,7 @@ jobs:
 
           if [ -z "${PR_BASE_REF:-}" ] || [ -z "${DEFAULT_BRANCH:-}" ] || [ "$PR_BASE_REF" = "$DEFAULT_BRANCH" ]; then
             if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-              printf 'Stack Guard passed: PR targets `%s`.\n' "${DEFAULT_BRANCH:-main}" >> "$GITHUB_STEP_SUMMARY"
+              printf "Stack Guard passed: PR targets \`%s\`.\n" "${DEFAULT_BRANCH:-main}" >> "$GITHUB_STEP_SUMMARY"
             fi
             exit 0
           fi
