@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
 import {
+  detectHasBut,
   evaluateCommand,
   evaluateFileContent,
   evaluateFilePath,
@@ -14,6 +14,8 @@ interface PiToolCallEvent {
 interface PiToolResultEvent {
   readonly toolName: string;
   readonly input: Record<string, unknown>;
+  readonly content?: readonly unknown[];
+  readonly details?: unknown;
 }
 
 interface PiContext {
@@ -30,10 +32,6 @@ interface PiExtensionApi {
   ) => void;
 }
 
-function hasButCli(): boolean {
-  return spawnSync("which", ["but"], { encoding: "utf8" }).status === 0;
-}
-
 function asString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
@@ -42,7 +40,7 @@ export default function drktghRulesExtension(pi: PiExtensionApi): void {
   pi.on("tool_call", (event) => {
     if (event.toolName === "bash") {
       const cmd = asString(event.input["command"]) ?? "";
-      const decision = evaluateCommand(cmd, { hasBut: hasButCli() });
+      const decision = evaluateCommand(cmd, { hasBut: detectHasBut() });
       if (!decision.allow) {
         return { block: true, reason: decision.reason };
       }
@@ -72,7 +70,7 @@ export default function drktghRulesExtension(pi: PiExtensionApi): void {
         ] as const) {
           const text = asString(event.input[key]);
           if (text !== undefined && text.length > 0) {
-            const contentDecision = evaluateFileContent(text, filePath);
+            const contentDecision = evaluateFileContent(text, filePath || undefined);
             if (!contentDecision.allow) {
               return { block: true, reason: contentDecision.reason };
             }
@@ -96,8 +94,21 @@ export default function drktghRulesExtension(pi: PiExtensionApi): void {
     const repoRoot = ctx.cwd ?? process.cwd();
     const scan = runAstGrepScan(repoRoot, filePath);
     if (!scan.ok) {
+      const existingContent = Array.isArray(event.content) ? event.content : [];
+      const existingDetails =
+        typeof event.details === "object" && event.details !== null
+          ? (event.details as Record<string, unknown>)
+          : {};
       return {
+        content: [
+          ...existingContent,
+          {
+            type: "text",
+            text: `\n[drktgh/rules] ast-grep violations detected:\n${scan.output}`,
+          },
+        ],
         details: {
+          ...existingDetails,
           astGrepViolations: scan.output,
         },
       };

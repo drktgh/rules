@@ -18,34 +18,33 @@ const BANNED_GIT_WRITES = new Set<string>([
   "fetch",
   "checkout",
   "switch",
+  "restore",
   "merge",
   "rebase",
   "reset",
+  "revert",
+  "clean",
   "stash",
   "cherry-pick",
 ]);
 
-const BRANCH_READONLY_FLAGS = new Set<string>([
+const BRANCH_VALUE_FLAGS = new Set<string>([
   "-l",
   "--list",
-  "-a",
-  "--all",
-  "-r",
-  "--remotes",
-  "--show-current",
-  "-v",
-  "-vv",
-  "--verbose",
+  "--contains",
+  "--no-contains",
   "--merged",
   "--no-merged",
-  "--contains",
+  "--format",
+  "--sort",
+  "--points-at",
 ]);
 
 const BRANCH_NAME_PATTERN =
   /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)\/[a-z0-9][a-z0-9-]*$/;
 
 const SUBJECT_PATTERN =
-  /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$/;
+  /^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+$/;
 
 const SECRET_EXACT_NAMES = new Set<string>([
   ".env",
@@ -160,20 +159,38 @@ function splitShellSegments(commandLine: string): readonly ShellSegment[] {
 
     if (!inSingle && !inDouble) {
       const next = commandLine[i + 1];
+      const prev = commandLine[i - 1];
       if ((ch === "&" && next === "&") || (ch === "|" && next === "|")) {
         flushSegment(false);
         i += 1;
+        continue;
+      }
+      if (ch === "|" && next === "&") {
+        flushSegment(true);
+        i += 1;
+        continue;
+      }
+      if (ch === "&" && next !== ">" && prev !== ">" && prev !== "<") {
+        flushSegment(false);
         continue;
       }
       if (ch === "|") {
         flushSegment(true);
         continue;
       }
-      if (ch === ";" || ch === "\n") {
+      if (ch === ";" || ch === "\n" || ch === "(" || ch === ")") {
         flushSegment(false);
         continue;
       }
-      if (ch === " " || ch === "\t") {
+      if (ch === "{" && !current.endsWith("$")) {
+        flushSegment(false);
+        continue;
+      }
+      if (ch === "}" && current.length === 0) {
+        flushSegment(false);
+        continue;
+      }
+      if (ch === " " || ch === "\t" || ch === "\r") {
         flushToken();
         continue;
       }
@@ -186,6 +203,9 @@ function splitShellSegments(commandLine: string): readonly ShellSegment[] {
   return segments;
 }
 
+const ENV_VALUE_FLAGS = new Set(["-u", "--unset", "-C", "--chdir", "-S", "--split-string"]);
+const SUDO_VALUE_FLAGS = new Set(["-u", "--user", "-g", "--group", "-p", "--prompt", "-r", "--role", "-t", "--type", "-C", "--close-from"]);
+
 function extractCommandAndArgs(tokens: readonly string[]): {
   readonly binary: string;
   readonly args: readonly string[];
@@ -196,14 +216,107 @@ function extractCommandAndArgs(tokens: readonly string[]): {
     if (tok === undefined) {
       break;
     }
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok) || tok === "command" || tok === "env") {
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tok)) {
       idx += 1;
+      continue;
+    }
+    if (tok === "nohup" || tok === "exec") {
+      idx += 1;
+      continue;
+    }
+    if (tok === "command") {
+      const next = tokens[idx + 1];
+      if (next === "-v" || next === "-V") {
+        break;
+      }
+      idx += 1;
+      if (next === "-p") {
+        idx += 1;
+      }
+      continue;
+    }
+    if (tok === "env") {
+      idx += 1;
+      while (idx < tokens.length) {
+        const flag = tokens[idx];
+        if (flag === undefined || !flag.startsWith("-")) {
+          break;
+        }
+        idx += 1;
+        if (ENV_VALUE_FLAGS.has(flag)) {
+          idx += 1;
+        }
+      }
+      continue;
+    }
+    if (tok === "sudo") {
+      idx += 1;
+      while (idx < tokens.length) {
+        const flag = tokens[idx];
+        if (flag === undefined || !flag.startsWith("-")) {
+          break;
+        }
+        idx += 1;
+        if (SUDO_VALUE_FLAGS.has(flag)) {
+          idx += 1;
+        }
+      }
       continue;
     }
     const base = path.posix.basename(tok);
     return { binary: base, args: tokens.slice(idx + 1) };
   }
   return { binary: "", args: [] };
+}
+
+function isStandaloneRedirection(tok: string): boolean {
+  return /^\d*[<>]+$/.test(tok) || tok === "&>";
+}
+
+function isAttachedRedirection(tok: string): boolean {
+  return /^\d*[<>]+.+$/.test(tok) || /^&>.+$/.test(tok);
+}
+
+function stripRedirectionTokens(tokens: readonly string[]): readonly string[] {
+  const cleaned: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok === undefined) {
+      continue;
+    }
+    if (isStandaloneRedirection(tok)) {
+      i += 1;
+      continue;
+    }
+    if (isAttachedRedirection(tok)) {
+      continue;
+    }
+    cleaned.push(tok);
+  }
+  return cleaned;
+}
+
+const BUT_GLOBAL_VALUE_FLAGS = new Set(["-C"]);
+
+function extractButSubcommand(args: readonly string[]): {
+  readonly subcommand: string;
+  readonly rest: readonly string[];
+} {
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = args[i];
+    if (tok === undefined) {
+      continue;
+    }
+    if (BUT_GLOBAL_VALUE_FLAGS.has(tok)) {
+      i += 1;
+      continue;
+    }
+    if (tok.startsWith("-")) {
+      continue;
+    }
+    return { subcommand: tok, rest: args.slice(i + 1) };
+  }
+  return { subcommand: "", rest: [] };
 }
 
 function extractGitSubcommand(args: readonly string[]): {
@@ -243,7 +356,11 @@ function validateCommitSubject(message: string): PolicyDecision {
   if (firstLine.startsWith("Merge ") || firstLine.startsWith("Revert ")) {
     return { allow: true };
   }
-  if (!SUBJECT_PATTERN.test(firstLine) || firstLine.endsWith(".")) {
+  if (
+    !SUBJECT_PATTERN.test(firstLine) ||
+    firstLine.endsWith(".") ||
+    firstLine.length > 72
+  ) {
     return {
       allow: false,
       reason: `Commit subject "${firstLine}" must follow Conventional Commits (<type>(<scope>): <imperative subject>, <= 72 chars, no trailing period).`,
@@ -252,26 +369,81 @@ function validateCommitSubject(message: string): PolicyDecision {
   return { allow: true };
 }
 
+function isDangerousRmFlag(arg: string): boolean {
+  if (arg === "-r" || arg === "-R" || arg === "--recursive") {
+    return false;
+  }
+  return (
+    /^-[A-Za-z]*[rR][A-Za-z]*f[A-Za-z]*$/.test(arg) ||
+    /^-[A-Za-z]*f[A-Za-z]*[rR][A-Za-z]*$/.test(arg)
+  );
+}
+
+function isDangerousRmTarget(arg: string): boolean {
+  return (
+    arg === "/" ||
+    arg === "/*" ||
+    arg === "/." ||
+    arg === "//" ||
+    arg === "~" ||
+    arg === "~/" ||
+    arg === "~/*" ||
+    arg === "$HOME" ||
+    arg === "${HOME}" ||
+    (arg.startsWith("${HOME}/") && arg.length <= "${HOME}/".length + 1)
+  );
+}
+
+function isForceFlag(arg: string): boolean {
+  return (
+    arg === "-f" ||
+    arg === "--force" ||
+    arg === "--with-force" ||
+    arg === "--force-with-lease" ||
+    arg.startsWith("--force-with-lease=") ||
+    arg === "--force-if-includes"
+  );
+}
+
+function targetsMainOrMaster(arg: string): boolean {
+  const bare = arg.startsWith("+") ? arg.slice(1) : arg;
+  return (
+    bare === "main" ||
+    bare === "master" ||
+    bare.endsWith(":main") ||
+    bare.endsWith(":master") ||
+    bare === "refs/heads/main" ||
+    bare === "refs/heads/master" ||
+    bare.endsWith(":refs/heads/main") ||
+    bare.endsWith(":refs/heads/master")
+  );
+}
+
 function checkCatastrophicSegment(
   binary: string,
   args: readonly string[],
   nextBinary: string | undefined,
 ): PolicyDecision {
   if (binary === "rm") {
+    const cleanArgs = stripRedirectionTokens(args);
     const hasRecursiveForce =
-      args.some((a) => a === "-rf" || a === "-fr") ||
-      (args.some((a) => a === "-r" || a === "-R" || a === "--recursive") &&
-        args.some((a) => a === "-f" || a === "--force"));
+      cleanArgs.some((a) => isDangerousRmFlag(a)) ||
+      (cleanArgs.some(
+        (a) =>
+          a === "-r" ||
+          a === "-R" ||
+          a === "--recursive" ||
+          /^-[A-Za-z]*[rR][A-Za-z]*$/.test(a),
+      ) &&
+        cleanArgs.some(
+          (a) =>
+            a === "-f" ||
+            a === "--force" ||
+            /^-[A-Za-z]*f[A-Za-z]*$/.test(a),
+        ));
     if (hasRecursiveForce) {
-      for (const arg of args) {
-        if (
-          arg === "/" ||
-          arg === "/*" ||
-          arg === "~" ||
-          arg === "~/" ||
-          arg === "$HOME" ||
-          arg === "${HOME}"
-        ) {
+      for (const arg of cleanArgs) {
+        if (isDangerousRmTarget(arg)) {
           return {
             allow: false,
             reason: `Catastrophic command blocked: "rm" targeting "${arg}".`,
@@ -293,15 +465,16 @@ function checkCatastrophicSegment(
   }
 
   if (binary === "git" || binary === "but") {
+    const cleanArgs = stripRedirectionTokens(args);
     const isPush =
-      (binary === "git" && extractGitSubcommand(args).subcommand === "push") ||
-      (binary === "but" && args[0] === "push");
-    const isForce = args.some(
-      (a) => a === "-f" || a === "--force" || a === "--with-force",
+      (binary === "git" && extractGitSubcommand(cleanArgs).subcommand === "push") ||
+      (binary === "but" && extractButSubcommand(cleanArgs).subcommand === "push");
+    const hasPlusRefspec = cleanArgs.some(
+      (a) => a.startsWith("+") && a.length > 1 && targetsMainOrMaster(a),
     );
-    const targetsMain = args.some(
-      (a) => a === "main" || a === "master" || a.endsWith(":main") || a.endsWith(":master"),
-    );
+    const isForce =
+      cleanArgs.some((a) => isForceFlag(a)) || hasPlusRefspec;
+    const targetsMain = cleanArgs.some((a) => targetsMainOrMaster(a));
     if (isPush && isForce && targetsMain) {
       return {
         allow: false,
@@ -313,15 +486,43 @@ function checkCatastrophicSegment(
   return { allow: true };
 }
 
+function hasCommitShortNFlag(args: readonly string[]): boolean {
+  for (const tok of args) {
+    if (tok === "--") {
+      break;
+    }
+    if (tok === "--no-hooks" || tok === "--no-verify") {
+      return true;
+    }
+    if (/^-[A-Za-z]*n[A-Za-z]*$/.test(tok)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function evaluateButCommand(args: readonly string[]): PolicyDecision {
-  const first = args[0] ?? "";
-  if (first === "branch" && args[1] === "new") {
-    for (let i = 2; i < args.length; i += 1) {
-      const tok = args[i];
+  const cleanArgs = stripRedirectionTokens(args);
+  const { subcommand, rest } = extractButSubcommand(cleanArgs);
+
+  if (subcommand === "branch" && rest[0] === "new") {
+    const branchArgs = rest.slice(1);
+    if (branchArgs.some((a) => a === "-h" || a === "--help")) {
+      return { allow: true };
+    }
+    for (let i = 0; i < branchArgs.length; i += 1) {
+      const tok = branchArgs[i];
       if (tok === undefined) {
         continue;
       }
-      if (tok === "-a" || tok === "--anchor") {
+      if (
+        tok === "-A" ||
+        tok === "--above" ||
+        tok === "-B" ||
+        tok === "--below" ||
+        tok === "-a" ||
+        tok === "--anchor"
+      ) {
         i += 1;
         continue;
       }
@@ -332,15 +533,32 @@ function evaluateButCommand(args: readonly string[]): PolicyDecision {
     }
   }
 
-  if (first === "commit") {
+  if (subcommand === "commit") {
     let checkedFirstMessage = false;
-    for (let i = 1; i < args.length; i += 1) {
-      const tok = args[i];
+    for (let i = 0; i < rest.length; i += 1) {
+      const tok = rest[i];
       if (tok === undefined) {
         continue;
       }
+      if (tok === "--") {
+        break;
+      }
+      if (tok.startsWith("--branch=")) {
+        const branchCheck = validateBranchName(tok.slice("--branch=".length));
+        if (!branchCheck.allow) {
+          return branchCheck;
+        }
+        continue;
+      }
+      if (tok.startsWith("-b") && tok.length > 2) {
+        const branchCheck = validateBranchName(tok.slice(2));
+        if (!branchCheck.allow) {
+          return branchCheck;
+        }
+        continue;
+      }
       if (tok === "-b" || tok === "--branch") {
-        const branchName = args[i + 1];
+        const branchName = rest[i + 1];
         if (branchName !== undefined && !branchName.startsWith("-")) {
           const branchCheck = validateBranchName(branchName);
           if (!branchCheck.allow) {
@@ -350,8 +568,28 @@ function evaluateButCommand(args: readonly string[]): PolicyDecision {
         }
         continue;
       }
+      if (tok.startsWith("--message=")) {
+        if (!checkedFirstMessage) {
+          checkedFirstMessage = true;
+          const msgCheck = validateCommitSubject(tok.slice("--message=".length));
+          if (!msgCheck.allow) {
+            return msgCheck;
+          }
+        }
+        continue;
+      }
+      if (tok.startsWith("-m") && tok.length > 2) {
+        if (!checkedFirstMessage) {
+          checkedFirstMessage = true;
+          const msgCheck = validateCommitSubject(tok.slice(2));
+          if (!msgCheck.allow) {
+            return msgCheck;
+          }
+        }
+        continue;
+      }
       if (tok === "-m" || tok === "--message") {
-        const msg = args[i + 1];
+        const msg = rest[i + 1];
         if (msg !== undefined) {
           if (!checkedFirstMessage) {
             checkedFirstMessage = true;
@@ -369,13 +607,67 @@ function evaluateButCommand(args: readonly string[]): PolicyDecision {
   return { allow: true };
 }
 
-/**
- * Evaluates a shell command line against GitButler, hook-integrity, branch,
- * commit-subject, and catastrophic-command policies.
- */
-export function evaluateCommand(
+function isReadOnlyGitBranch(rest: readonly string[]): boolean {
+  for (let i = 0; i < rest.length; i += 1) {
+    const tok = rest[i];
+    if (tok === undefined) {
+      continue;
+    }
+    if (tok === "--") {
+      return i === rest.length - 1;
+    }
+    if (BRANCH_VALUE_FLAGS.has(tok)) {
+      i += 1;
+      continue;
+    }
+    if (
+      tok === "-a" ||
+      tok === "--all" ||
+      tok === "-r" ||
+      tok === "--remotes" ||
+      tok === "--show-current" ||
+      tok === "-v" ||
+      tok === "-vv" ||
+      tok === "--verbose" ||
+      tok.startsWith("--list=") ||
+      tok.startsWith("--contains=") ||
+      tok.startsWith("--no-contains=") ||
+      tok.startsWith("--merged=") ||
+      tok.startsWith("--no-merged=") ||
+      tok.startsWith("--format=") ||
+      tok.startsWith("--sort=") ||
+      tok.startsWith("--points-at=")
+    ) {
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+function extractShellDashCScript(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i += 1) {
+    const tok = args[i];
+    if (tok === undefined) {
+      continue;
+    }
+    if (tok === "--") {
+      break;
+    }
+    if (tok === "-c" || /^-[A-Za-z]*c[A-Za-z]*$/.test(tok)) {
+      return args[i + 1];
+    }
+    if (!tok.startsWith("-")) {
+      break;
+    }
+  }
+  return undefined;
+}
+
+function evaluateCommandInternal(
   commandLine: string,
   options: CommandEvalOptions,
+  depth: number,
 ): PolicyDecision {
   const segments = splitShellSegments(commandLine);
 
@@ -387,6 +679,23 @@ export function evaluateCommand(
     const { binary, args } = extractCommandAndArgs(seg.tokens);
     if (binary.length === 0) {
       continue;
+    }
+
+    if (
+      depth < 4 &&
+      (binary === "sh" || binary === "bash" || binary === "zsh")
+    ) {
+      const innerScript = extractShellDashCScript(stripRedirectionTokens(args));
+      if (innerScript !== undefined && innerScript.length > 0) {
+        const innerDecision = evaluateCommandInternal(
+          innerScript,
+          options,
+          depth + 1,
+        );
+        if (!innerDecision.allow) {
+          return innerDecision;
+        }
+      }
     }
 
     const nextSeg = seg.pipedToNext ? segments[idx + 1] : undefined;
@@ -408,17 +717,23 @@ export function evaluateCommand(
       };
     }
 
-    if (binary === "git" && options.hasBut) {
-      const { subcommand, rest } = extractGitSubcommand(args);
-      if (BANNED_GIT_WRITES.has(subcommand)) {
+    if (binary === "git") {
+      const cleanArgs = stripRedirectionTokens(args);
+      const { subcommand, rest } = extractGitSubcommand(cleanArgs);
+      if (subcommand === "commit" && hasCommitShortNFlag(rest)) {
         return {
           allow: false,
-          reason: `Raw "git ${subcommand}" is blocked because GitButler ("but") is active. Use "but" instead (see .rules/core/git-butler-skill/SKILL.md).`,
+          reason: "Bypassing hooks via commit -n/--no-verify is blocked.",
         };
       }
-      if (subcommand === "branch") {
-        const hasWriteArg = rest.some((tok) => !BRANCH_READONLY_FLAGS.has(tok));
-        if (hasWriteArg) {
+      if (options.hasBut) {
+        if (BANNED_GIT_WRITES.has(subcommand)) {
+          return {
+            allow: false,
+            reason: `Raw "git ${subcommand}" is blocked because GitButler ("but") is active. Use "but" instead (see .rules/core/git-butler-skill/SKILL.md).`,
+          };
+        }
+        if (subcommand === "branch" && !isReadOnlyGitBranch(rest)) {
           return {
             allow: false,
             reason:
@@ -429,6 +744,14 @@ export function evaluateCommand(
     }
 
     if (binary === "but") {
+      const cleanArgs = stripRedirectionTokens(args);
+      const { subcommand, rest } = extractButSubcommand(cleanArgs);
+      if (subcommand === "commit" && hasCommitShortNFlag(rest)) {
+        return {
+          allow: false,
+          reason: "Bypassing hooks via but commit -n/--no-hooks is blocked.",
+        };
+      }
       const butCheck = evaluateButCommand(args);
       if (!butCheck.allow) {
         return butCheck;
@@ -440,12 +763,38 @@ export function evaluateCommand(
 }
 
 /**
+ * Evaluates a shell command line against GitButler, hook-integrity, branch,
+ * commit-subject, and catastrophic-command policies.
+ */
+export function evaluateCommand(
+  commandLine: string,
+  options: CommandEvalOptions,
+): PolicyDecision {
+  return evaluateCommandInternal(commandLine, options, 0);
+}
+
+/**
+ * Detects whether GitButler (`but`) should be enforced, honoring
+ * `RULES_ASSUME_BUT=1|0` overrides before probing `PATH`.
+ */
+export function detectHasBut(): boolean {
+  const override = process.env["RULES_ASSUME_BUT"];
+  if (override === "1") {
+    return true;
+  }
+  if (override === "0") {
+    return false;
+  }
+  return spawnSync("which", ["but"], { encoding: "utf8" }).status === 0;
+}
+
+/**
  * Blocks reads/writes to sensitive secret files while permitting safe templates
  * such as `.env.example`, `.env.sample`, and `.env.template`.
  */
 export function evaluateFilePath(filePath: string): PolicyDecision {
   const normalized = filePath.replace(/\\/g, "/");
-  const base = path.posix.basename(normalized);
+  const base = path.posix.basename(normalized).toLowerCase();
 
   if (ALLOWED_ENV_NAMES.has(base)) {
     return { allow: true };

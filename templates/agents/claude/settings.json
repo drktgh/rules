@@ -5,29 +5,29 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun run .rules/hooks/guard.ts --format claude --event SessionStart"
+            "command": "bun run \"${CLAUDE_PROJECT_DIR:-.}/.rules/hooks/guard.ts\" --format claude --event SessionStart"
           }
         ]
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|Read|Edit|Write",
+        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "bun run .rules/hooks/guard.ts --format claude --event PreToolUse"
+            "command": "bun run \"${CLAUDE_PROJECT_DIR:-.}/.rules/hooks/guard.ts\" --format claude --event PreToolUse"
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "bun run .rules/hooks/guard.ts --format claude --event PostToolUse"
+            "command": "bun run \"${CLAUDE_PROJECT_DIR:-.}/.rules/hooks/guard.ts\" --format claude --event PostToolUse"
           }
         ]
       }
@@ -37,7 +37,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bun run .rules/hooks/guard.ts --format claude --event Stop"
+            "command": "bun run \"${CLAUDE_PROJECT_DIR:-.}/.rules/hooks/guard.ts\" --format claude --event Stop"
           }
         ]
       }
