@@ -13,10 +13,10 @@
    - **Banned** in non-test library/service code (`ast-grep`: `go/no-fmt-println`): `fmt.Println`, `fmt.Printf`, and `fmt.Print` (CLI presentation under `cmd/` may write explicitly to `os.Stdout`/`io.Writer`).
 2. **Explicit Error Handling**:
    - Always check returned `error` values; wrap errors with context using `fmt.Errorf("operation: %w", err)`.
-   - **Banned** in non-test code (`ast-grep`: `go/no-panic`): `panic(...)`. Return errors instead of panicking.
-3. **Context Propagation**:
+   - **Banned** in non-test code (`ast-grep`: `go/no-panic` and `go/no-os-exit`): avoid `panic(...)` and `os.Exit(...)` outside `main()`/`cmd/` so deferred cleanups run properly.
+3. **Context Propagation & Explicit Initialization**:
    - Accept `ctx context.Context` as the first parameter of I/O, RPC, and cancellable functions.
-   - **Banned** (`ast-grep`: `go/no-context-todo`): `context.TODO()`. Restrict `context.Background()` to `main()`, top-level entrypoints, and tests.
+   - **Banned** (`ast-grep`: `go/no-context-todo` and `go/no-init-func`): `context.TODO()` and package `init()` functions. Wire dependencies explicitly in constructors or `main()`, and restrict `context.Background()` to `main()` and tests.
 4. **Resource Safety**:
    - Always `defer` cleanup (`rows.Close()`, `resp.Body.Close()`, `cancel()`), and bound goroutine lifetimes with `context.Context` or `errgroup.Group`.
 

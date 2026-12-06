@@ -3,7 +3,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseLinterChoice, resolveStacks } from "./stacks.ts";
-import { buildDependabotConfig, checkStatus, syncTarget } from "./sync.ts";
+import {
+  buildDependabotConfig,
+  buildStarterCiWorkflow,
+  checkStatus,
+  syncTarget,
+} from "./sync.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const tempDirs: string[] = [];
@@ -402,5 +407,64 @@ describe("syncTarget and checkStatus", () => {
     expect(fs.existsSync(path.join(target, ".claude/settings.json"))).toBe(
       false,
     );
+  });
+
+  test("generates starter .github/workflows/ci.yml wired to stack reusable workflows and respects skipIfExists", () => {
+    expect(buildStarterCiWorkflow(["core"])).toBeUndefined();
+
+    const target = createTempDir();
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts", "go", "rust"],
+      tsLinter: "biome",
+      hooks: false,
+      ci: true,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    const ciPath = path.join(target, ".github/workflows/ci.yml");
+    expect(fs.existsSync(ciPath)).toBe(true);
+    const ciYaml = fs.readFileSync(ciPath, "utf8");
+    expect(ciYaml).toContain("reusable-ts.yml@main");
+    expect(ciYaml).toContain("ts_linter: biome");
+    expect(ciYaml).toContain("reusable-go.yml@main");
+    expect(ciYaml).toContain("reusable-rust.yml@main");
+
+    // Consumer edits to ci.yml are preserved unless force: true
+    fs.writeFileSync(ciPath, "# custom ci\n", "utf8");
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts", "go", "rust"],
+      tsLinter: "oxlint",
+      hooks: false,
+      ci: true,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+    expect(fs.readFileSync(ciPath, "utf8")).toBe("# custom ci\n");
+
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir: target,
+      stacks: ["ts"],
+      tsLinter: "oxlint",
+      hooks: false,
+      ci: true,
+      github: false,
+      templates: false,
+      force: true,
+      dryRun: false,
+    });
+    const forcedYaml = fs.readFileSync(ciPath, "utf8");
+    expect(forcedYaml).toContain("reusable-ts.yml@main");
+    expect(forcedYaml).not.toContain("ts_linter: biome");
+    expect(forcedYaml).not.toContain("reusable-go.yml@main");
   });
 });

@@ -1,0 +1,9 @@
+id: rust/no-expect
+language: Rust
+severity: error
+ignores:
+  - "**/tests/**"
+  - "**/*_test.rs"
+message: Avoid `.expect(...)` in non-test Rust code. Propagate errors with `?`, `.ok_or_else(...)`, or explicit pattern matching.
+rule:
+  pattern: $EXPR.expect($$$ARGS)

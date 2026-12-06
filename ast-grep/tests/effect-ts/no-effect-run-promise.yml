@@ -1,0 +1,8 @@
+id: effect/no-effect-run-promise
+valid:
+  - "const program = Effect.gen(function* () { return yield* Effect.succeed(1); });"
+  - "BunRuntime.runMain(program);"
+invalid:
+  - "await Effect.runPromise(program);"
+  - "const result = Effect.runSync(program);"
+  - "await Effect.runPromiseExit(program);"

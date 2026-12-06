@@ -1,0 +1,11 @@
+id: go/no-os-exit
+valid:
+  - |
+    func run() error {
+        return errors.New("failed")
+    }
+invalid:
+  - |
+    func run() {
+        os.Exit(1)
+    }

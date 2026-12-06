@@ -1,0 +1,64 @@
+name: Reusable Go CI
+
+on:
+  workflow_call:
+    inputs:
+      go_version:
+        description: Go version to install
+        required: false
+        type: string
+        default: stable
+      golangci_lint_version:
+        description: golangci-lint version to run
+        required: false
+        type: string
+        default: v2.15.0
+      working_directory:
+        description: Working directory containing go.mod
+        required: false
+        type: string
+        default: .
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go Check and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go_version }}
+          cache-dependency-path: ${{ inputs.working_directory }}/go.sum
+
+      - name: Check gofmt formatting
+        working-directory: ${{ inputs.working_directory }}
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "error: files need gofmt:" >&2
+            printf '%s\n' "$unformatted" >&2
+            exit 1
+          fi
+
+      - name: Run go vet
+        working-directory: ${{ inputs.working_directory }}
+        run: go vet ./...
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ inputs.golangci_lint_version }}
+          working-directory: ${{ inputs.working_directory }}
+
+      - name: Run Go race tests
+        working-directory: ${{ inputs.working_directory }}
+        run: go test -race ./...

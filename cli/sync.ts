@@ -115,7 +115,7 @@ export interface StatusResult {
   readonly entries: readonly StatusEntry[];
 }
 
-function readManifestIfExists(targetDir: string): RulesManifest | undefined {
+export function readManifestIfExists(targetDir: string): RulesManifest | undefined {
   const manifestPath = path.join(targetDir, MANIFEST_FILENAME);
   if (!fs.existsSync(manifestPath)) {
     return undefined;
@@ -266,6 +266,73 @@ function buildSgConfigContent(astDirs: readonly string[]): string {
 }
 
 /**
+ * Generates a customizable starter `.github/workflows/ci.yml` calling matching
+ * reusable language workflows (`reusable-ts.yml`, `reusable-go.yml`,
+ * `reusable-rust.yml`) for the selected stacks, or `undefined` when only `core`
+ * is active.
+ */
+export function buildStarterCiWorkflow(
+  stacks: readonly StackId[],
+  tsLinter?: TsLinter,
+): string | undefined {
+  const hasTs = stacks.includes("ts") || stacks.includes("effect");
+  const hasGo = stacks.includes("go");
+  const hasRust = stacks.includes("rust");
+
+  if (!hasTs && !hasGo && !hasRust) {
+    return undefined;
+  }
+
+  const lines: string[] = [
+    "name: CI",
+    "",
+    "on:",
+    "  pull_request:",
+    "  push:",
+    "    branches:",
+    "      - main",
+    "",
+    "permissions:",
+    "  contents: read",
+    "",
+    "concurrency:",
+    "  group: ${{ github.workflow }}-${{ github.ref }}",
+    "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+    "",
+    "jobs:",
+  ];
+
+  if (hasTs) {
+    lines.push(
+      "  ts:",
+      "    uses: drktgh/rules/.github/workflows/reusable-ts.yml@main",
+    );
+    if (tsLinter === "biome") {
+      lines.push(
+        "    with:",
+        "      ts_linter: biome",
+      );
+    }
+  }
+
+  if (hasGo) {
+    lines.push(
+      "  go:",
+      "    uses: drktgh/rules/.github/workflows/reusable-go.yml@main",
+    );
+  }
+
+  if (hasRust) {
+    lines.push(
+      "  rust:",
+      "    uses: drktgh/rules/.github/workflows/reusable-rust.yml@main",
+    );
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
+/**
  * Generates `.github/dependabot.yml` covering `github-actions` plus ecosystems
  * matching the selected stacks (`bun`, `gomod`, `cargo`).
  */
@@ -292,6 +359,73 @@ export function buildDependabotConfig(stacks: readonly StackId[]): string {
       '      prefix: "chore(deps)"',
     );
   }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Generates a customizable starter `.github/workflows/ci.yml` calling matching
+ * reusable language workflows (`reusable-ts.yml`, `reusable-go.yml`,
+ * `reusable-rust.yml`) for the selected stacks, or `undefined` when only `core`
+ * is active.
+ */
+export function buildStarterCiWorkflow(
+  stacks: readonly StackId[],
+  tsLinter?: TsLinter,
+): string | undefined {
+  const hasTs = stacks.includes("ts") || stacks.includes("effect");
+  const hasGo = stacks.includes("go");
+  const hasRust = stacks.includes("rust");
+
+  if (!hasTs && !hasGo && !hasRust) {
+    return undefined;
+  }
+
+  const lines: string[] = [
+    "name: CI",
+    "",
+    "on:",
+    "  pull_request:",
+    "  push:",
+    "    branches:",
+    "      - main",
+    "",
+    "permissions:",
+    "  contents: read",
+    "",
+    "concurrency:",
+    "  group: ${{ github.workflow }}-${{ github.ref }}",
+    "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
+    "",
+    "jobs:",
+  ];
+
+  if (hasTs) {
+    lines.push(
+      "  ts:",
+      "    uses: drktgh/rules/.github/workflows/reusable-ts.yml@main",
+    );
+    if (tsLinter === "biome") {
+      lines.push(
+        "    with:",
+        "      ts_linter: biome",
+      );
+    }
+  }
+
+  if (hasGo) {
+    lines.push(
+      "  go:",
+      "    uses: drktgh/rules/.github/workflows/reusable-go.yml@main",
+    );
+  }
+
+  if (hasRust) {
+    lines.push(
+      "  rust:",
+      "    uses: drktgh/rules/.github/workflows/reusable-rust.yml@main",
+    );
+  }
+
   return `${lines.join("\n")}\n`;
 }
 
@@ -548,6 +682,16 @@ export function syncTarget(options: SyncOptions): SyncResult {
         }),
       );
       managedFiles.push(wf.target);
+    }
+
+    const starterCi = buildStarterCiWorkflow(resolvedStacks, effectiveTsLinter);
+    if (starterCi !== undefined) {
+      operations.push(
+        writeTextFile(options.targetDir, ".github/workflows/ci.yml", starterCi, {
+          dryRun: options.dryRun,
+          skipIfExists: !options.force,
+        }),
+      );
     }
   }
 

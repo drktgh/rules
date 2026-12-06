@@ -1,0 +1,8 @@
+id: effect/no-zod-import
+valid:
+  - 'import { Schema } from "effect";'
+  - 'import { Effect, Layer } from "effect";'
+invalid:
+  - 'import { z } from "zod";'
+  - 'import { z } from "zod/v4";'
+  - "import z from 'zod';"

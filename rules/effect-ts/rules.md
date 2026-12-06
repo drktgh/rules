@@ -33,9 +33,10 @@ Before guessing Effect APIs or combinator signatures, consult the official LLM-r
    - Define services using `Context.Service` (or `Effect.Service`) with `readonly` methods.
    - Keep individual service method signatures free of leaked requirements (`R = never`); compose dependencies cleanly through `Layer`.
 5. **Data Modeling (`effect/Schema`)**:
-   - Use `Schema` (from `effect`) for validation, branded types, variants, and JSON codecs instead of third-party validators (e.g., Zod).
+   - Use `Schema` (from `effect`) for validation, branded types, variants, and JSON codecs instead of third-party validators (`ast-grep`: `effect/no-zod-import` bans `zod` imports).
 6. **Application Entrypoints (`runMain`)**:
    - Execute top-level programs with `BunRuntime.runMain(program)` (or `NodeRuntime.runMain(program)`) so `SIGINT`/interruption and resource finalization work cleanly.
+   - Avoid calling `Effect.runPromise` / `Effect.runSync` inside library or service modules (`ast-grep`: `effect/no-effect-run-promise` warns outside entrypoints and tests).
 7. **Testing**:
    - Use `@effect/vitest` (or Bun tests backed by a managed `ManagedRuntime` and `TestClock`) instead of mocking internals ad-hoc.
 

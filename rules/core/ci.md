@@ -6,6 +6,9 @@ Repositories consuming `drktgh/rules` should delegate core PR and release govern
 
 - `drktgh/rules/.github/workflows/reusable-commits.yml@main` — Validates PR titles, commit subjects, and commit body formatting.
 - `drktgh/rules/.github/workflows/reusable-ast-grep.yml@main` — Runs `ast-grep scan --error` against the repository's `sgconfig.yml`.
+- `drktgh/rules/.github/workflows/reusable-ts.yml@main` — Runs Bun setup, Oxlint+Oxfmt or Biome, `tsc --noEmit`, and tests.
+- `drktgh/rules/.github/workflows/reusable-go.yml@main` — Runs `gofmt`, `go vet`, `golangci-lint`, and `go test -race`.
+- `drktgh/rules/.github/workflows/reusable-rust.yml@main` — Runs `rustfmt`, `cargo clippy -D warnings`, and Cargo tests with `rust-cache`.
 - `drktgh/rules/.github/workflows/reusable-dependency-review.yml@main` — Blocks PRs introducing high/critical vulnerable dependencies.
 - `drktgh/rules/.github/workflows/reusable-release-please.yml@main` — Automates SemVer Release PRs, `CHANGELOG.md`, `vX.Y.Z` tags, and GitHub Releases.
 - `drktgh/rules/.github/workflows/reusable-attest.yml@main` — Generates SLSA build provenance attestations for release artifacts.

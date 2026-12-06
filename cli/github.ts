@@ -395,3 +395,236 @@ export function applyGitHubGovernance(
 
   return { repo, steps };
 }
+
+export interface GitHubAuditCheck {
+  readonly id: string;
+  readonly status: "pass" | "fail";
+  readonly summary: string;
+  readonly detail?: string;
+  readonly remediation?: string;
+}
+
+export interface GitHubAuditOptions {
+  readonly repo?: string;
+  readonly runner?: CommandRunner;
+}
+
+export interface GitHubAuditResult {
+  readonly repo: string;
+  readonly checks: readonly GitHubAuditCheck[];
+}
+
+function asJsonRecord(raw: string): Record<string, unknown> | undefined {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) {
+    return undefined;
+  }
+  const parsed: unknown = JSON.parse(trimmed);
+  if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    return parsed as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+/**
+ * Performs a read-only audit of repository merge settings, Actions workflow
+ * permissions, vulnerability alerts, standard labels, and active rulesets.
+ */
+export function auditGitHubGovernance(
+  options: GitHubAuditOptions = {},
+): GitHubAuditResult {
+  const runner = options.runner ?? defaultGhRunner;
+  const repo = options.repo ?? detectRepoName(runner);
+  const remediation = `Run: rules github apply --repo ${repo}`;
+  const checks: GitHubAuditCheck[] = [];
+
+  // 1. Repository merge settings
+  const repoRes = runner(["api", `repos/${repo}`]);
+  if (repoRes.status !== 0) {
+    checks.push({
+      id: "github/repo-settings",
+      status: "fail",
+      summary: "Repository settings could not be queried",
+      detail: repoRes.stderr.trim() || `exit ${repoRes.status}`,
+      remediation,
+    });
+  } else {
+    const rec = asJsonRecord(repoRes.stdout) ?? {};
+    const expected: readonly [string, unknown][] = [
+      ["allow_squash_merge", true],
+      ["allow_merge_commit", false],
+      ["allow_rebase_merge", false],
+      ["squash_merge_commit_title", "PR_TITLE"],
+      ["squash_merge_commit_message", "PR_BODY"],
+      ["delete_branch_on_merge", true],
+      ["allow_auto_merge", true],
+      ["has_wiki", false],
+    ];
+    const mismatched = expected
+      .filter(([key, val]) => rec[key] !== val)
+      .map(([key, val]) => `${key}=${String(rec[key])} (expected ${String(val)})`);
+    checks.push(
+      mismatched.length === 0
+        ? {
+            id: "github/repo-settings",
+            status: "pass",
+            summary: "Squash-only merges, auto-delete, auto-merge, and wiki-off match standard",
+          }
+        : {
+            id: "github/repo-settings",
+            status: "fail",
+            summary: "Repository merge/feature settings drifted from standard",
+            detail: mismatched.join("; "),
+            remediation,
+          },
+    );
+  }
+
+  // 2. Actions workflow permissions
+  const actionsRes = runner(["api", `repos/${repo}/actions/permissions/workflow`]);
+  if (actionsRes.status !== 0) {
+    checks.push({
+      id: "github/actions-permissions",
+      status: "fail",
+      summary: "Actions workflow permissions could not be queried",
+      detail: actionsRes.stderr.trim() || `exit ${actionsRes.status}`,
+      remediation,
+    });
+  } else {
+    const rec = asJsonRecord(actionsRes.stdout) ?? {};
+    const permOk = rec["default_workflow_permissions"] === "read";
+    const prOk = rec["can_approve_pull_request_reviews"] === true;
+    checks.push(
+      permOk && prOk
+        ? {
+            id: "github/actions-permissions",
+            status: "pass",
+            summary: "Actions default permissions set to read with PR creation enabled",
+          }
+        : {
+            id: "github/actions-permissions",
+            status: "fail",
+            summary: "Actions workflow permissions drifted from standard",
+            detail: `default_workflow_permissions=${String(rec["default_workflow_permissions"])}, can_approve_pull_request_reviews=${String(rec["can_approve_pull_request_reviews"])}`,
+            remediation,
+          },
+    );
+  }
+
+  // 3. Dependabot vulnerability alerts
+  const vulnRes = runner(["api", `repos/${repo}/vulnerability-alerts`]);
+  checks.push(
+    vulnRes.status === 0
+      ? {
+          id: "github/vulnerability-alerts",
+          status: "pass",
+          summary: "Dependabot vulnerability alerts are enabled",
+        }
+      : {
+          id: "github/vulnerability-alerts",
+          status: "fail",
+          summary: "Dependabot vulnerability alerts are not enabled",
+          detail: vulnRes.stderr.trim() || `exit ${vulnRes.status}`,
+          remediation,
+        },
+  );
+
+  // 4. Standard labels
+  const labelsRes = runner([
+    "label",
+    "list",
+    "--repo",
+    repo,
+    "--limit",
+    "200",
+    "--json",
+    "name",
+  ]);
+  if (labelsRes.status !== 0) {
+    checks.push({
+      id: "github/labels",
+      status: "fail",
+      summary: "Repository labels could not be queried",
+      detail: labelsRes.stderr.trim() || `exit ${labelsRes.status}`,
+      remediation,
+    });
+  } else {
+    const parsed: unknown = JSON.parse(labelsRes.stdout.trim() || "[]");
+    const present = new Set<string>();
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === "object" && item !== null) {
+          const name = (item as Record<string, unknown>)["name"];
+          if (typeof name === "string") {
+            present.add(name);
+          }
+        }
+      }
+    }
+    const missing = STANDARD_LABELS.map((l) => l.name).filter(
+      (name) => !present.has(name),
+    );
+    checks.push(
+      missing.length === 0
+        ? {
+            id: "github/labels",
+            status: "pass",
+            summary: `All ${STANDARD_LABELS.length} standard labels are present`,
+          }
+        : {
+            id: "github/labels",
+            status: "fail",
+            summary: `Missing ${missing.length} standard label(s)`,
+            detail: missing.join(", "),
+            remediation,
+          },
+    );
+  }
+
+  // 5. Branch & tag rulesets
+  const rulesetsRes = runner(["api", `repos/${repo}/rulesets`]);
+  if (rulesetsRes.status !== 0) {
+    checks.push({
+      id: "github/rulesets",
+      status: "fail",
+      summary: "Repository rulesets could not be queried",
+      detail: rulesetsRes.stderr.trim() || `exit ${rulesetsRes.status}`,
+      remediation,
+    });
+  } else {
+    const parsed: unknown = JSON.parse(rulesetsRes.stdout.trim() || "[]");
+    const activeNames = new Set<string>();
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === "object" && item !== null) {
+          const rec = item as Record<string, unknown>;
+          if (
+            typeof rec["name"] === "string" &&
+            rec["enforcement"] === "active"
+          ) {
+            activeNames.add(rec["name"]);
+          }
+        }
+      }
+    }
+    const missingRulesets = ["protect-main", "protect-semver-tags"].filter(
+      (name) => !activeNames.has(name),
+    );
+    checks.push(
+      missingRulesets.length === 0
+        ? {
+            id: "github/rulesets",
+            status: "pass",
+            summary: "protect-main and protect-semver-tags rulesets are active",
+          }
+        : {
+            id: "github/rulesets",
+            status: "fail",
+            summary: `Missing or inactive required ruleset(s): ${missingRulesets.join(", ")}`,
+            remediation,
+          },
+    );
+  }
+
+  return { repo, checks };
+}

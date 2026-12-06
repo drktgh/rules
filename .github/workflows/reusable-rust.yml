@@ -1,0 +1,59 @@
+name: Reusable Rust CI
+
+on:
+  workflow_call:
+    inputs:
+      toolchain:
+        description: Rust toolchain to install
+        required: false
+        type: string
+        default: stable
+      working_directory:
+        description: Working directory containing Cargo.toml
+        required: false
+        type: string
+        default: .
+      test_command:
+        description: Cargo test command to run
+        required: false
+        type: string
+        default: cargo test --all-targets
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    name: Rust Check and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: ${{ inputs.toolchain }}
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ inputs.working_directory }}
+
+      - name: Check formatting with rustfmt
+        working-directory: ${{ inputs.working_directory }}
+        run: cargo fmt --all -- --check
+
+      - name: Run Clippy lints
+        working-directory: ${{ inputs.working_directory }}
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Run tests
+        working-directory: ${{ inputs.working_directory }}
+        env:
+          TEST_COMMAND: ${{ inputs.test_command }}
+        run: sh -c "$TEST_COMMAND"
