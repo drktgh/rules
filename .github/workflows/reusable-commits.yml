@@ -3,17 +3,21 @@ name: Reusable Conventional Commits Check
 on:
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   validate-commits:
     name: Validate Conventional Commits
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - name: Validate PR title and commits
+      - name: Validate PR title and commit messages
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -24,7 +28,8 @@ jobs:
         run: |
           set -eu
 
-          PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+          SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+          TRAILER_PATTERN='^([A-Za-z][A-Za-z0-9-]*|BREAKING[- ]CHANGE): .+$'
 
           check_subject() {
             subject="$1"
@@ -32,7 +37,7 @@ jobs:
             case "$subject" in
               "Merge "*|"Revert "*) return 0 ;;
             esac
-            if ! printf '%s\n' "$subject" | grep -Eq "$PATTERN"; then
+            if ! printf '%s\n' "$subject" | grep -Eq "$SUBJECT_PATTERN"; then
               echo "error: invalid $label: '$subject'" >&2
               return 1
             fi
@@ -42,6 +47,62 @@ jobs:
                 return 1
                 ;;
             esac
+          }
+
+          check_full_message() {
+            sha="$1"
+            line_no=0
+            expect_blank=0
+            in_code=0
+
+            git show -s --format=%B "$sha" | {
+              while IFS= read -r line || [ -n "$line" ]; do
+                line="$(printf '%s' "$line" | tr -d '\r')"
+                if [ "$line_no" -eq 0 ]; then
+                  if [ -z "$line" ]; then
+                    continue
+                  fi
+                  line_no=1
+                  check_subject "$line" "commit $sha subject"
+                  case "$line" in
+                    "Merge "*|"Revert "*) return 0 ;;
+                  esac
+                  expect_blank=1
+                  continue
+                fi
+
+                line_no=$((line_no + 1))
+                if [ "$expect_blank" -eq 1 ]; then
+                  expect_blank=0
+                  if [ -n "$line" ]; then
+                    echo "error: commit $sha body must be separated from subject by a blank line" >&2
+                    return 1
+                  fi
+                  continue
+                fi
+
+                case "$line" in
+                  '```'*)
+                    if [ "$in_code" -eq 0 ]; then in_code=1; else in_code=0; fi
+                    continue
+                    ;;
+                esac
+                if [ "$in_code" -eq 1 ] || [ -z "$line" ]; then
+                  continue
+                fi
+                case "$line" in
+                  *"http://"*|*"https://"*) continue ;;
+                  \|*|" "\|*|"  "\|*) continue ;;
+                esac
+                if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
+                  continue
+                fi
+                if [ "${#line}" -gt 72 ]; then
+                  echo "error: commit $sha body line exceeds 72 chars (${#line}): '$line'" >&2
+                  return 1
+                fi
+              done
+            }
           }
 
           if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "pull_request_target" ]; then
@@ -54,28 +115,24 @@ jobs:
           fi
 
           if [ "$RANGE" = "$GITHUB_SHA" ]; then
-            SUBJECTS="$(git log -1 --format=%s "$GITHUB_SHA")"
+            SHAS="$GITHUB_SHA"
           else
-            SUBJECTS="$(git log --format=%s "$RANGE")"
+            SHAS="$(git rev-list "$RANGE")"
           fi
 
-          if [ -z "$SUBJECTS" ]; then
+          if [ -z "$SHAS" ]; then
             echo "No commits to validate in range $RANGE."
             exit 0
           fi
 
           FAILED=0
-          OLD_IFS="$IFS"
-          IFS='
-          '
-          for subj in $SUBJECTS; do
-            if ! check_subject "$subj" "commit message"; then
+          for sha in $SHAS; do
+            if ! check_full_message "$sha"; then
               FAILED=1
             fi
           done
-          IFS="$OLD_IFS"
 
           if [ "$FAILED" -ne 0 ]; then
             exit 1
           fi
-          echo "All commit subjects passed Conventional Commits validation."
+          echo "All commit subjects and bodies passed Conventional Commits validation."

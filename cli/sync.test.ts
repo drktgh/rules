@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolveStacks } from "./stacks.ts";
-import { checkStatus, syncTarget } from "./sync.ts";
+import { buildDependabotConfig, checkStatus, syncTarget } from "./sync.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const tempDirs: string[] = [];
@@ -48,6 +48,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["ts", "effect"],
       hooks: true,
       ci: true,
+      github: true,
       templates: false,
       force: false,
       dryRun: false,
@@ -56,6 +57,9 @@ describe("syncTarget and checkStatus", () => {
     expect(result.manifest.stacks).toEqual(["core", "ts", "effect"]);
     expect(
       fs.existsSync(path.join(target, ".rules/core/git-butler.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".rules/core/github.md")),
     ).toBe(true);
     expect(
       fs.existsSync(path.join(target, ".rules/typescript/rules.md")),
@@ -73,7 +77,32 @@ describe("syncTarget and checkStatus", () => {
     expect(
       fs.existsSync(path.join(target, ".github/workflows/rules-governance.yml")),
     ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".github/workflows/release.yml")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(target, "CONTRIBUTING.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "SECURITY.md"))).toBe(true);
+    expect(fs.existsSync(path.join(target, "CODE_OF_CONDUCT.md"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".github/PULL_REQUEST_TEMPLATE.md")),
+    ).toBe(true);
+    expect(
+      fs.existsSync(path.join(target, ".github/ISSUE_TEMPLATE/bug_report.yml")),
+    ).toBe(true);
+    expect(fs.existsSync(path.join(target, ".github/CODEOWNERS"))).toBe(true);
+    expect(fs.existsSync(path.join(target, ".github/release.yml"))).toBe(true);
+    expect(fs.existsSync(path.join(target, ".github/dependabot.yml"))).toBe(
+      true,
+    );
     expect(fs.existsSync(path.join(target, ".rules.json"))).toBe(true);
+
+    const dependabot = fs.readFileSync(
+      path.join(target, ".github/dependabot.yml"),
+      "utf8",
+    );
+    expect(dependabot).toContain("package-ecosystem: github-actions");
+    expect(dependabot).toContain("package-ecosystem: bun");
+    expect(dependabot).not.toContain("package-ecosystem: gomod");
 
     const sgConfig = fs.readFileSync(path.join(target, "sgconfig.yml"), "utf8");
     expect(sgConfig).toContain(".ast-grep/rules/typescript");
@@ -100,6 +129,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["go"],
       hooks: false,
       ci: false,
+      github: false,
       templates: false,
       force: false,
       dryRun: false,
@@ -115,6 +145,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["rust"],
       hooks: false,
       ci: false,
+      github: false,
       templates: false,
       force: false,
       dryRun: false,
@@ -135,6 +166,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["go", "rust"],
       hooks: false,
       ci: false,
+      github: false,
       templates: false,
       force: false,
       dryRun: false,
@@ -150,6 +182,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["rust"],
       hooks: false,
       ci: false,
+      github: false,
       templates: false,
       force: false,
       dryRun: false,
@@ -173,6 +206,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["ts"],
       hooks: false,
       ci: false,
+      github: false,
       templates: false,
       force: false,
       dryRun: false,
@@ -201,6 +235,7 @@ describe("syncTarget and checkStatus", () => {
       stacks: ["ts", "effect"],
       hooks: true,
       ci: true,
+      github: true,
       templates: true,
       force: false,
       dryRun: true,
@@ -208,5 +243,13 @@ describe("syncTarget and checkStatus", () => {
 
     expect(result.operations.length).toBeGreaterThan(0);
     expect(fs.readdirSync(target)).toEqual([]);
+  });
+
+  test("buildDependabotConfig selects ecosystems matching stacks", () => {
+    const config = buildDependabotConfig(["core", "go", "rust"]);
+    expect(config).toContain("package-ecosystem: github-actions");
+    expect(config).toContain("package-ecosystem: gomod");
+    expect(config).toContain("package-ecosystem: cargo");
+    expect(config).not.toContain("package-ecosystem: bun");
   });
 });

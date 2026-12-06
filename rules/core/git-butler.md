@@ -40,6 +40,23 @@ On a brand-new repository whose remote has no `main` branch yet, `but push` cann
 1. Perform the one-time initial push (`gh repo create ... --push` or `git push -u origin main`) so `origin/main` exists.
 2. From that point onward, use `but` exclusively (`but branch`, `but commit`, `but push`, `but pr`, `but merge`) for all mutations.
 
+## Branch Naming Convention
+
+Name virtual and stacked branches using `<type>/<short-slug>` in lowercase kebab-case matching Conventional Commit types:
+
+- `feat/github-governance`
+- `fix/hook-body-wrap`
+- `docs/security-policy`
+- `refactor/sync-manifest`
+
+## GitHub Forge Integration (`but pr`)
+
+1. Authenticate once with `but config forge auth`.
+2. Configure `.github/PULL_REQUEST_TEMPLATE.md` via `but pr template`.
+3. Open PRs (including stacked PRs) with `but pr new` or `but pr -d` (draft).
+4. Toggle draft state and auto-merge from the terminal via `but pr set-ready`, `but pr set-draft`, and `but pr auto-merge`.
+5. Reconcile merged PRs and update remaining stacked branches with `but pull`.
+
 ## Banned Hook-Bypass Flags
 
 Never bypass `pre-commit` or `commit-msg` hooks:

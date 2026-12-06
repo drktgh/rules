@@ -1,0 +1,44 @@
+name: Reusable Release Please
+
+on:
+  workflow_call:
+    inputs:
+      config-file:
+        description: Path to release-please-config.json
+        required: false
+        type: string
+        default: release-please-config.json
+      manifest-file:
+        description: Path to .release-please-manifest.json
+        required: false
+        type: string
+        default: .release-please-manifest.json
+    outputs:
+      release_created:
+        description: Whether a release was created
+        value: ${{ jobs.release.outputs.release_created }}
+      tag_name:
+        description: Created release tag name
+        value: ${{ jobs.release.outputs.tag_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release Please
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          config-file: ${{ inputs.config-file }}
+          manifest-file: ${{ inputs.manifest-file }}

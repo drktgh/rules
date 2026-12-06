@@ -1,12 +1,12 @@
 # drktgh/rules
 
-Unified personal engineering standards repository combining modular AI/human Markdown rules, enforceable `ast-grep` rules with test suites, reusable GitHub Actions workflows, zero-dependency git hooks, starter tool configs, and a Bun/TypeScript sync CLI.
+Unified personal engineering standards repository combining modular AI/human Markdown rules, enforceable `ast-grep` rules with test suites, SHA-pinned reusable GitHub Actions workflows, standardized community/governance files, zero-dependency git hooks, starter tool configs, and a Bun/TypeScript sync & GitHub provisioning CLI.
 
 ## Stacks
 
 | Stack | Includes | What it enforces |
 | --- | --- | --- |
-| `core` | Always included | GitButler (`but`) workflow, Conventional Commits, CI integrity |
+| `core` | Always included | GitButler (`but`) workflow, Conventional Commits (subject + 72-char wrapped body), CI hardening, GitHub governance |
 | `ts` | `core` | Bun-first strict TypeScript, Biome config, no `any` / `!` / `console.log` |
 | `effect` | `core`, `ts` | Effect-TS idioms (`effect.solutions`, `effect.website/llms.txt`, `@effect/language-service`), no `throw` / `try-catch` / `new Promise` |
 | `go` | `core` | Strict Go (`log/slog`, `golangci-lint`, `go test -race`), no `panic` / `fmt.Print*` / `context.TODO()` |
@@ -18,11 +18,14 @@ Unified personal engineering standards repository combining modular AI/human Mar
 # List available stacks
 bun run rules list
 
-# Initialize rules, ast-grep rules, hooks, and CI workflow in a target repo
+# Initialize rules, ast-grep rules, hooks, GitHub files, and CI workflows in a target repo
 bun run rules init --stacks ts,effect --target ../my-app
 
-# Optionally include stack starter configs (biome.json, tsconfig.json, .golangci.yml, clippy.toml)
+# Include non-overwriting starter configs (README.md, CHANGELOG.md, release-please, biome.json, etc.)
 bun run rules init --stacks go,rust --templates --target ../my-service
+
+# Provision GitHub repo settings, security flags, standard labels, and branch/tag rulesets via gh
+bun run rules github apply --repo owner/my-app
 
 # Check for drift against drktgh/rules
 bun run rules status --target ../my-app
@@ -35,29 +38,20 @@ Synced repositories receive:
 
 - `.rules/<stack>/*.md` and a managed `<!-- drktgh/rules:start -->` block in `AGENTS.md` (preserving your custom notes outside the markers)
 - `.ast-grep/rules/<stack>/*.yml` and `sgconfig.yml`
-- `.githooks/commit-msg` (Conventional Commits) and `.githooks/pre-commit` (`ast-grep scan --error`)
-- `.github/workflows/rules-governance.yml`
+- `.githooks/commit-msg` (Conventional Commits subject + blank line + 72-char wrapped body) and `.githooks/pre-commit` (`ast-grep scan --error`)
+- Standardized community files: `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml`, `.github/CODEOWNERS`, `.github/release.yml`, `.github/SUPPORT.md`, and stack-aware `.github/dependabot.yml`
+- `.github/workflows/rules-governance.yml` and `.github/workflows/release.yml`
 - `.rules.json` manifest
 
 ## Reusable GitHub Actions Workflows
 
-Any repository can call the shared governance workflows directly:
+Any repository can call the shared SHA-pinned governance and release workflows directly:
 
-```yaml
-name: Rules Governance
-
-on:
-  pull_request:
-  push:
-    branches: [main]
-
-jobs:
-  commits:
-    uses: drktgh/rules/.github/workflows/reusable-commits.yml@main
-
-  ast-grep:
-    uses: drktgh/rules/.github/workflows/reusable-ast-grep.yml@main
-```
+- `drktgh/rules/.github/workflows/reusable-commits.yml@main` — Conventional Commits subject & body check
+- `drktgh/rules/.github/workflows/reusable-ast-grep.yml@main` — `ast-grep scan --error`
+- `drktgh/rules/.github/workflows/reusable-dependency-review.yml@main` — PR dependency vulnerability gate
+- `drktgh/rules/.github/workflows/reusable-release-please.yml@main` — Automated SemVer Release PRs, `CHANGELOG.md`, `vX.Y.Z` tags, and GitHub Releases
+- `drktgh/rules/.github/workflows/reusable-attest.yml@main` — SLSA build provenance attestations (`actions/attest-build-provenance`)
 
 ## Local Development & Verification
 
@@ -74,6 +68,13 @@ bun run ast:scan
 # Enable local git hooks in this repo
 git config core.hooksPath .githooks
 ```
+
+## Contributing & Security
+
+- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [SECURITY.md](SECURITY.md)
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- [CHANGELOG.md](CHANGELOG.md)
 
 ## License
 

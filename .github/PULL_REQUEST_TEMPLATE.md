@@ -1,0 +1,13 @@
+## Summary
+
+<!-- Explain why this change is needed and what problem it solves. -->
+
+## Related Issues
+
+<!-- e.g. Closes #123 or Refs #456 -->
+
+## Testing & Verification
+
+- [ ] Added or updated unit/integration tests
+- [ ] Ran `ast-grep scan --error` with zero findings
+- [ ] Verified commit subjects and PR title follow Conventional Commits

@@ -34,3 +34,17 @@ All commits and pull request titles MUST follow [Conventional Commits 1.0.0](htt
 4. **Breaking changes**: Append `!` before `:` (e.g., `feat(cli)!: drop legacy config`) and/or include a `BREAKING CHANGE:` footer.
 5. **Atomicity**: Keep commits small, focused, and aligned with a single virtual branch/lane in GitButler.
 6. **Pull requests**: PR titles must also pass the Conventional Commits format check in CI.
+
+## Commit Body & Wrapping
+
+1. **Blank separator line**: Separate the subject from the body with exactly one blank line (enforced by `.githooks/commit-msg` and CI).
+2. **72-character wrap**: Wrap prose lines in the body at **72 characters**. URLs (`http://`/`https://`), fenced code blocks (```` ``` ````), Markdown tables (`| ...`), and trailers are exempt.
+3. **Explain *why*, not *what***: Require a concise body explaining motivation, trade-offs, or invariants for non-trivial `feat`, `fix`, `refactor`, and `perf` commits. Trivial `docs`, `chore`, or `style` changes may omit the body.
+
+## Footers & Trailers
+
+Use standard trailers at the end of the commit message after a blank line:
+
+- `BREAKING CHANGE: <summary>` — Documents incompatible API/CLI/behavior changes.
+- `Closes #<n>` — Links and auto-closes an issue when merged into the default branch.
+- `Refs #<n>` — References a related issue without closing it.

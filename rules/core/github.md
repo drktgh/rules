@@ -1,0 +1,61 @@
+# GitHub Repository Governance Rules
+
+All repositories maintained under `drktgh` standardize on consistent community files, repository settings, rulesets, releases, and security controls—provisioned declaratively via `rules github apply`.
+
+## Standardized Markdown & `.github/` Files
+
+Core sync includes the following managed community health and automation files:
+
+- `CONTRIBUTING.md` — Workflow, `but`-first guidelines, and verification steps.
+- `SECURITY.md` — Vulnerability reporting policy and response timelines.
+- `CODE_OF_CONDUCT.md` — Contributor Covenant standard.
+- `.github/PULL_REQUEST_TEMPLATE.md` — Standardized PR summary, testing, and checklist (compatible with `but pr template`).
+- `.github/ISSUE_TEMPLATE/{bug_report.yml,feature_request.yml,config.yml}` — Structured GitHub Issue forms.
+- `.github/CODEOWNERS` — Default code ownership (`* @drktgh`).
+- `.github/release.yml` — Categorized GitHub Release note sections.
+- `.github/SUPPORT.md` — Support channels and issue-filing guidance.
+- `.github/dependabot.yml` — Automated weekly dependency PRs (`github-actions` plus active language ecosystems, `chore(deps)` prefix).
+
+Starter templates (copied on `init --templates` without overwriting existing files):
+
+- `README.md` (`README.template.md`)
+- `CHANGELOG.md` (Keep a Changelog starter)
+- `.github/FUNDING.yml`
+- `release-please-config.json` and `.release-please-manifest.json`
+
+## Repository & Merge Settings
+
+- **Squash-only merges**: Enable squash merges (`PR_TITLE` + `PR_BODY`); disable merge commits and rebase merges to maintain a clean linear history on `main`.
+- **Auto-delete head branches**: Enable `delete_branch_on_merge`.
+- **Auto-merge**: Enable `allow_auto_merge` so `but pr auto-merge` works out of the box.
+- **Disable unused tabs**: Disable Wiki (`has_wiki: false`) unless explicitly needed.
+
+## Branch & Tag Rulesets
+
+1. **`protect-main` (Branch Ruleset on `~DEFAULT_BRANCH`)**:
+   - Block branch deletion and force-pushes (`deletion`, `non_fast_forward`).
+   - Require linear history (`required_linear_history`).
+   - Require pull requests before merging with unresolved review thread checks (`required_review_thread_resolution: true`).
+   - Require CI status checks to pass.
+   - Allow Repository Admin bypass (`actor_id: 5`, `RepositoryRole`) for solo emergency fixes or `but merge`.
+2. **`protect-semver-tags` (Tag Ruleset on `refs/tags/v*`)**:
+   - Make published SemVer tags (`vX.Y.Z`) immutable (`deletion`, `update`, `non_fast_forward`).
+
+## Versioning, Changelogs & Releases
+
+- Use **SemVer** tags (`vX.Y.Z`).
+- Automate releases via `release-please` (`reusable-release-please.yml`): merges on `main` maintain a Release PR that updates `CHANGELOG.md`, bumps versions, tags `vX.Y.Z`, and publishes a GitHub Release categorized by `.github/release.yml`.
+
+## Security & Labels
+
+- **Security controls**: Enable Dependabot vulnerability alerts, automated security fixes, Secret Scanning + Push Protection, and Private Vulnerability Reporting.
+- **Workflow permissions**: Default `GITHUB_TOKEN` to `read`, while enabling `can_approve_pull_request_reviews` where automation (`release-please`) creates PRs.
+- **Standard labels**: `feat`, `fix`, `docs`, `refactor`, `perf`, `chore`, `ci`, `security`, `breaking`, `dependencies`.
+
+## Declarative Provisioning (`rules github apply`)
+
+Apply all GitHub settings, security controls, labels, and rulesets in one idempotent command:
+
+```sh
+bun run rules github apply --repo owner/name
+```

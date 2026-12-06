@@ -7,54 +7,103 @@ if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
   exit 1
 fi
 
-# Extract first non-comment, non-empty line
-SUBJECT=""
-while IFS= read -r line || [ -n "$line" ]; do
-  case "$line" in
-    \#*|"") continue ;;
-    *)
-      SUBJECT="$line"
-      break
-      ;;
-  esac
-done < "$MSG_FILE"
+SUBJECT_PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+TRAILER_PATTERN='^([A-Za-z][A-Za-z0-9-]*|BREAKING[- ]CHANGE): .+$'
 
-if [ -z "$SUBJECT" ]; then
-  echo "error: empty commit message" >&2
-  exit 1
-fi
+validate_message() {
+  line_no=0
+  subject=""
+  expect_blank=0
+  in_code=0
 
-# Allow standard Git merge / revert commits
-case "$SUBJECT" in
-  "Merge "*|"Revert "*) exit 0 ;;
-esac
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="$(printf '%s' "$line" | tr -d '\r')"
 
-PATTERN='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .{1,72}$'
+    case "$line" in
+      "# ------------------------ >8 ------------------------"*)
+        break
+        ;;
+      \#*)
+        continue
+        ;;
+    esac
 
-if printf '%s\n' "$SUBJECT" | grep -Eq "$PATTERN"; then
-  # Disallow trailing period on subject line
-  case "$SUBJECT" in
-    *.)
-      echo "error: commit subject must not end with a period: '$SUBJECT'" >&2
-      exit 1
-      ;;
-  esac
-  exit 0
-fi
-
-cat >&2 <<EOF
+    if [ "$line_no" -eq 0 ]; then
+      if [ -z "$line" ]; then
+        continue
+      fi
+      subject="$line"
+      line_no=1
+      case "$subject" in
+        "Merge "*|"Revert "*) return 0 ;;
+      esac
+      if ! printf '%s\n' "$subject" | grep -Eq "$SUBJECT_PATTERN"; then
+        cat >&2 <<EOF
 error: invalid commit message subject:
-  $SUBJECT
+  $subject
 
 Commit messages must follow Conventional Commits (max 72 chars):
   <type>(<scope>): <imperative subject>
 
 Allowed types:
   feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert
-
-Examples:
-  feat(cli): add sync command
-  fix: handle empty stacks cleanly
-  docs(rust): require tracing for diagnostics
 EOF
-exit 1
+        return 1
+      fi
+      case "$subject" in
+        *.)
+          echo "error: commit subject must not end with a period: '$subject'" >&2
+          return 1
+          ;;
+      esac
+      expect_blank=1
+      continue
+    fi
+
+    line_no=$((line_no + 1))
+
+    if [ "$expect_blank" -eq 1 ]; then
+      expect_blank=0
+      if [ -n "$line" ]; then
+        echo "error: commit body must be separated from subject by a blank line (found: '$line')" >&2
+        return 1
+      fi
+      continue
+    fi
+
+    case "$line" in
+      '```'*)
+        if [ "$in_code" -eq 0 ]; then
+          in_code=1
+        else
+          in_code=0
+        fi
+        continue
+        ;;
+    esac
+
+    if [ "$in_code" -eq 1 ] || [ -z "$line" ]; then
+      continue
+    fi
+
+    case "$line" in
+      *"http://"*|*"https://"*) continue ;;
+      \|*|" "\|*|"  "\|*) continue ;;
+    esac
+    if printf '%s\n' "$line" | grep -Eq "$TRAILER_PATTERN"; then
+      continue
+    fi
+
+    if [ "${#line}" -gt 72 ]; then
+      echo "error: commit body line exceeds 72 chars (${#line} chars): '$line'" >&2
+      return 1
+    fi
+  done
+
+  if [ -z "$subject" ]; then
+    echo "error: empty commit message" >&2
+    return 1
+  fi
+}
+
+validate_message < "$MSG_FILE"

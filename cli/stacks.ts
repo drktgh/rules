@@ -53,8 +53,35 @@ export const STACKS: Record<StackId, StackDefinition> = {
         title: "CI & Governance",
         summary: "Use reusable governance workflows and preserve check integrity.",
       },
+      {
+        source: "rules/core/github.md",
+        target: ".rules/core/github.md",
+        title: "GitHub Governance",
+        summary: "Community files, squash-only PRs, protected main & v* tags, release-please, SHA-pinned CI.",
+      },
     ],
-    templates: [],
+    templates: [
+      {
+        source: "templates/github/README.template.md",
+        target: "README.md",
+      },
+      {
+        source: "templates/github/CHANGELOG.md",
+        target: "CHANGELOG.md",
+      },
+      {
+        source: "templates/github/FUNDING.yml",
+        target: ".github/FUNDING.yml",
+      },
+      {
+        source: "templates/github/release-please-config.json",
+        target: "release-please-config.json",
+      },
+      {
+        source: "templates/github/.release-please-manifest.json",
+        target: ".release-please-manifest.json",
+      },
+    ],
   },
   ts: {
     id: "ts",

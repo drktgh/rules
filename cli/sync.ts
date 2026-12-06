@@ -19,6 +19,7 @@ export interface RulesManifest {
   readonly stacks: readonly StackId[];
   readonly hooks: boolean;
   readonly ci: boolean;
+  readonly github: boolean;
   readonly templates: boolean;
   readonly files: readonly string[];
 }
@@ -29,10 +30,56 @@ export interface SyncOptions {
   readonly stacks: readonly string[];
   readonly hooks: boolean;
   readonly ci: boolean;
+  readonly github: boolean;
   readonly templates: boolean;
   readonly force: boolean;
   readonly dryRun: boolean;
 }
+
+const GITHUB_MANAGED_FILES: readonly {
+  readonly source: string;
+  readonly target: string;
+}[] = [
+  { source: "templates/github/CONTRIBUTING.md", target: "CONTRIBUTING.md" },
+  { source: "templates/github/SECURITY.md", target: "SECURITY.md" },
+  {
+    source: "templates/github/CODE_OF_CONDUCT.md",
+    target: "CODE_OF_CONDUCT.md",
+  },
+  {
+    source: "templates/github/PULL_REQUEST_TEMPLATE.md",
+    target: ".github/PULL_REQUEST_TEMPLATE.md",
+  },
+  {
+    source: "templates/github/ISSUE_TEMPLATE/bug_report.yml",
+    target: ".github/ISSUE_TEMPLATE/bug_report.yml",
+  },
+  {
+    source: "templates/github/ISSUE_TEMPLATE/feature_request.yml",
+    target: ".github/ISSUE_TEMPLATE/feature_request.yml",
+  },
+  {
+    source: "templates/github/ISSUE_TEMPLATE/config.yml",
+    target: ".github/ISSUE_TEMPLATE/config.yml",
+  },
+  { source: "templates/github/CODEOWNERS", target: ".github/CODEOWNERS" },
+  { source: "templates/github/release.yml", target: ".github/release.yml" },
+  { source: "templates/github/SUPPORT.md", target: ".github/SUPPORT.md" },
+];
+
+const CI_MANAGED_WORKFLOWS: readonly {
+  readonly source: string;
+  readonly target: string;
+}[] = [
+  {
+    source: "templates/github/workflows/rules-governance.yml",
+    target: ".github/workflows/rules-governance.yml",
+  },
+  {
+    source: "templates/github/workflows/release.yml",
+    target: ".github/workflows/release.yml",
+  },
+];
 
 export interface PlannedWrite {
   readonly targetRelPath: string;
@@ -85,6 +132,7 @@ function readManifestIfExists(targetDir: string): RulesManifest | undefined {
     stacks: resolveStacks(stackNames),
     hooks: typeof obj["hooks"] === "boolean" ? obj["hooks"] : true,
     ci: typeof obj["ci"] === "boolean" ? obj["ci"] : true,
+    github: typeof obj["github"] === "boolean" ? obj["github"] : true,
     templates: typeof obj["templates"] === "boolean" ? obj["templates"] : false,
     files,
   };
@@ -157,6 +205,36 @@ function buildSgConfigContent(astDirs: readonly string[]): string {
   const lines = ["ruleDirs:"];
   for (const dir of astDirs) {
     lines.push(`  - .ast-grep/rules/${dir}`);
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * Generates `.github/dependabot.yml` covering `github-actions` plus ecosystems
+ * matching the selected stacks (`bun`, `gomod`, `cargo`).
+ */
+export function buildDependabotConfig(stacks: readonly StackId[]): string {
+  const ecosystems: string[] = ["github-actions"];
+  if (stacks.includes("ts") || stacks.includes("effect")) {
+    ecosystems.push("bun");
+  }
+  if (stacks.includes("go")) {
+    ecosystems.push("gomod");
+  }
+  if (stacks.includes("rust")) {
+    ecosystems.push("cargo");
+  }
+
+  const lines = ["version: 2", "updates:"];
+  for (const eco of ecosystems) {
+    lines.push(
+      `  - package-ecosystem: ${eco}`,
+      "    directory: /",
+      "    schedule:",
+      "      interval: weekly",
+      "    commit-message:",
+      '      prefix: "chore(deps)"',
+    );
   }
   return `${lines.join("\n")}\n`;
 }
@@ -348,19 +426,46 @@ export function syncTarget(options: SyncOptions): SyncResult {
   }
 
   if (options.ci) {
-    const srcRel = "templates/github/workflows/rules-governance.yml";
-    const dstRel = ".github/workflows/rules-governance.yml";
-    const content = fs.readFileSync(
-      path.join(options.repoRoot, srcRel),
-      "utf8",
-    );
+    for (const wf of CI_MANAGED_WORKFLOWS) {
+      const content = fs.readFileSync(
+        path.join(options.repoRoot, wf.source),
+        "utf8",
+      );
+      operations.push(
+        writeTextFile(options.targetDir, wf.target, content, {
+          dryRun: options.dryRun,
+          sourceRelPath: wf.source,
+        }),
+      );
+      managedFiles.push(wf.target);
+    }
+  }
+
+  if (options.github) {
+    for (const ghFile of GITHUB_MANAGED_FILES) {
+      const content = fs.readFileSync(
+        path.join(options.repoRoot, ghFile.source),
+        "utf8",
+      );
+      operations.push(
+        writeTextFile(options.targetDir, ghFile.target, content, {
+          dryRun: options.dryRun,
+          sourceRelPath: ghFile.source,
+        }),
+      );
+      managedFiles.push(ghFile.target);
+    }
+
+    const dependabotRel = ".github/dependabot.yml";
     operations.push(
-      writeTextFile(options.targetDir, dstRel, content, {
-        dryRun: options.dryRun,
-        sourceRelPath: srcRel,
-      }),
+      writeTextFile(
+        options.targetDir,
+        dependabotRel,
+        buildDependabotConfig(resolvedStacks),
+        { dryRun: options.dryRun },
+      ),
     );
-    managedFiles.push(dstRel);
+    managedFiles.push(dependabotRel);
   }
 
   const agentsPath = path.join(options.targetDir, AGENTS_FILENAME);
@@ -404,6 +509,7 @@ export function syncTarget(options: SyncOptions): SyncResult {
     stacks: resolvedStacks,
     hooks: options.hooks,
     ci: options.ci,
+    github: options.github,
     templates: options.templates,
     files: uniqueManagedFiles,
   };
@@ -449,8 +555,15 @@ function resolveSourceRelForManagedFile(targetRel: string): string | undefined {
   if (targetRel.startsWith(".githooks/")) {
     return targetRel;
   }
-  if (targetRel === ".github/workflows/rules-governance.yml") {
-    return "templates/github/workflows/rules-governance.yml";
+  for (const wf of CI_MANAGED_WORKFLOWS) {
+    if (wf.target === targetRel) {
+      return wf.source;
+    }
+  }
+  for (const ghFile of GITHUB_MANAGED_FILES) {
+    if (ghFile.target === targetRel) {
+      return ghFile.source;
+    }
   }
   return undefined;
 }

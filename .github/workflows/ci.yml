@@ -6,6 +6,13 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   commits:
     uses: ./.github/workflows/reusable-commits.yml
@@ -13,12 +20,13 @@ jobs:
   ast-grep:
     name: Test and Scan ast-grep Rules
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Install @ast-grep/cli
         run: bun add -g @ast-grep/cli@0.51.1
@@ -32,15 +40,20 @@ jobs:
   cli-tests:
     name: CLI Tests and Build Check
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Run unit tests
         run: bun test
 
       - name: Verify CLI bundle check
         run: bun build cli/index.ts --target=bun --outdir=/tmp/rules-build-check
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/reusable-dependency-review.yml

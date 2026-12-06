@@ -6,9 +6,20 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   commits:
     uses: drktgh/rules/.github/workflows/reusable-commits.yml@main
 
   ast-grep:
     uses: drktgh/rules/.github/workflows/reusable-ast-grep.yml@main
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    uses: drktgh/rules/.github/workflows/reusable-dependency-review.yml@main

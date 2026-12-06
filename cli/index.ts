@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import path from "node:path";
+import { applyGitHubGovernance } from "./github.ts";
 import { STACKS, STACK_ORDER } from "./stacks.ts";
 import {
   checkStatus,
@@ -20,34 +21,43 @@ function printHelp(): void {
 
 Usage:
   rules list
-  rules init --stacks <csv> [--target <dir>] [--no-hooks] [--no-ci] [--templates] [--force] [--dry-run]
+  rules init --stacks <csv> [--target <dir>] [--no-hooks] [--no-ci] [--no-github] [--templates] [--force] [--dry-run]
   rules sync [--target <dir>] [--force] [--dry-run]
   rules status [--target <dir>]
+  rules github apply [--repo <owner/name>] [--checks <csv>] [--dry-run]
   rules --help
 
 Commands:
-  list      List available rule stacks
-  init      Initialize rules, ast-grep configs, hooks, and CI in a target repo
-  sync      Re-sync a target repo using its existing .rules.json manifest
-  status    Check whether managed files in target match drktgh/rules
+  list          List available rule stacks
+  init          Initialize rules, ast-grep configs, hooks, GitHub files, and CI
+  sync          Re-sync a target repo using its existing .rules.json manifest
+  status        Check whether managed files in target match drktgh/rules
+  github apply  Apply standard GitHub settings, security, labels, and rulesets via gh
 
 Options:
   --stacks <csv>   Comma-separated stacks (e.g. ts,effect or go,rust)
   --target <dir>   Target repository directory (default: current directory)
+  --repo <slug>    GitHub repository (<owner/name>) for "github apply"
+  --checks <csv>   Required status check names for "protect-main" ruleset
   --no-hooks       Skip syncing .githooks/ and configuring core.hooksPath
-  --no-ci          Skip syncing .github/workflows/rules-governance.yml
-  --templates      Also copy stack starter configs (biome.json, .golangci.yml, etc.)
+  --no-ci          Skip syncing .github/workflows/{rules-governance,release}.yml
+  --no-github      Skip syncing community files (CONTRIBUTING, SECURITY, .github/*)
+  --templates      Also copy stack & repo starter configs (README, biome.json, etc.)
   --force          Overwrite existing template files when --templates is set
-  --dry-run        Print planned operations without writing files
+  --dry-run        Print planned operations without writing files or calling mutations
   -h, --help       Show this help message`);
 }
 
 interface ParsedArgs {
   readonly command: string;
+  readonly subcommand?: string;
   readonly stacksCsv?: string;
+  readonly repo?: string;
+  readonly checksCsv?: string;
   readonly targetDir: string;
   readonly hooks: boolean;
   readonly ci: boolean;
+  readonly github: boolean;
   readonly templates: boolean;
   readonly force: boolean;
   readonly dryRun: boolean;
@@ -56,10 +66,14 @@ interface ParsedArgs {
 
 function parseCliArgs(argv: readonly string[]): ParsedArgs {
   let command = "";
+  let subcommand: string | undefined;
   let stacksCsv: string | undefined;
+  let repo: string | undefined;
+  let checksCsv: string | undefined;
   let targetDir = process.cwd();
   let hooks = true;
   let ci = true;
+  let github = true;
   let templates = false;
   let force = false;
   let dryRun = false;
@@ -83,6 +97,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       ci = false;
       continue;
     }
+    if (arg === "--no-github") {
+      github = false;
+      continue;
+    }
     if (arg === "--templates") {
       templates = true;
       continue;
@@ -104,6 +122,24 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       i += 1;
       continue;
     }
+    if (arg === "--repo") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --repo");
+      }
+      repo = next;
+      i += 1;
+      continue;
+    }
+    if (arg === "--checks") {
+      const next = argv[i + 1];
+      if (next === undefined) {
+        throw new Error("Missing value for --checks");
+      }
+      checksCsv = next;
+      i += 1;
+      continue;
+    }
     if (arg === "--target") {
       const next = argv[i + 1];
       if (next === undefined) {
@@ -117,6 +153,10 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
       command = arg;
       continue;
     }
+    if (!arg.startsWith("-") && command === "github" && subcommand === undefined) {
+      subcommand = arg;
+      continue;
+    }
     throw new Error(`Unknown argument: ${arg}`);
   }
 
@@ -125,11 +165,15 @@ function parseCliArgs(argv: readonly string[]): ParsedArgs {
     targetDir,
     hooks,
     ci,
+    github,
     templates,
     force,
     dryRun,
     help,
+    ...(subcommand !== undefined ? { subcommand } : {}),
     ...(stacksCsv !== undefined ? { stacksCsv } : {}),
+    ...(repo !== undefined ? { repo } : {}),
+    ...(checksCsv !== undefined ? { checksCsv } : {}),
   };
 }
 
@@ -187,6 +231,7 @@ function main(): number {
         stacks,
         hooks: args.hooks,
         ci: args.ci,
+        github: args.github,
         templates: args.templates,
         force: args.force,
         dryRun: args.dryRun,
@@ -206,11 +251,38 @@ function main(): number {
         stacks,
         hooks: existing.hooks,
         ci: existing.ci,
+        github: existing.github,
         templates: existing.templates || args.templates,
         force: args.force,
         dryRun: args.dryRun,
       });
       printSyncSummary(result, args.dryRun);
+      return 0;
+    }
+    case "github": {
+      if (args.subcommand !== "apply") {
+        writeErr(
+          `Unknown github subcommand: ${args.subcommand ?? "(missing)"}. Expected "apply".`,
+        );
+        return 1;
+      }
+      const requiredChecks =
+        args.checksCsv !== undefined
+          ? args.checksCsv
+              .split(",")
+              .map((s) => s.trim())
+              .filter((s) => s.length > 0)
+          : undefined;
+      const result = applyGitHubGovernance({
+        dryRun: args.dryRun,
+        ...(args.repo !== undefined ? { repo: args.repo } : {}),
+        ...(requiredChecks !== undefined ? { requiredChecks } : {}),
+      });
+      const prefix = args.dryRun ? "[dry-run] " : "";
+      writeOut(`${prefix}GitHub governance for ${result.repo}:`);
+      for (const step of result.steps) {
+        writeOut(`  ${step.status.padEnd(8)} ${step.description}`);
+      }
       return 0;
     }
     case "status": {
