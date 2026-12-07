@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2](https://github.com/drktgh/rules/compare/v0.2.1...v0.2.2) (2026-12-07)
+
+
+### Features
+
+* add PR auto-labeler, stack guard, and Issue Types ([74d819a](https://github.com/drktgh/rules/commit/74d819a6686c95fe86a2fcee55293f6c5abe1b3e))
+* **cli:** improve consumer and AI-agent onboarding UX ([f794556](https://github.com/drktgh/rules/commit/f79455611f65761e193c56e6f002af6acce06b2e)), closes [#10](https://github.com/drktgh/rules/issues/10)
+* **hooks:** enforce GitButler worktree guardrails and docs ([7339269](https://github.com/drktgh/rules/commit/73392697801e75898fbc6283a09b446ba762aed5)), closes [#9](https://github.com/drktgh/rules/issues/9)
+* **rust:** optimize CI builds and add compile-speed guidance ([2d9be51](https://github.com/drktgh/rules/commit/2d9be51f39e6a34943af98627d35985b16b0042f))
+
 ## [0.2.1](https://github.com/drktgh/rules/compare/v0.2.0...v0.2.1) (2026-12-06)
 
 
