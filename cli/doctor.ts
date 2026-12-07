@@ -355,34 +355,49 @@ function inferLocalStacks(
   return { stacks: ["core"] };
 }
 
+interface StackToolSpec {
+  readonly args: readonly string[];
+  readonly remediation?: string;
+}
+
 function checkStackLinters(
   exec: ExecRunner,
   targetDir: string,
   stacks: readonly StackId[],
   tsLinter: TsLinter | undefined,
 ): readonly DoctorCheck[] {
-  const tools = new Map<string, readonly string[]>();
+  const tools = new Map<string, StackToolSpec>();
 
   if (stacks.includes("ts") || stacks.includes("effect")) {
-    tools.set("bun", ["--version"]);
+    tools.set("bun", { args: ["--version"] });
     if (tsLinter === "biome") {
-      tools.set("biome", ["--version"]);
+      tools.set("biome", { args: ["--version"] });
     } else if (tsLinter === "oxlint") {
-      tools.set("oxlint", ["--version"]);
-      tools.set("oxfmt", ["--version"]);
+      tools.set("oxlint", { args: ["--version"] });
+      tools.set("oxfmt", { args: ["--version"] });
     }
   }
   if (stacks.includes("go")) {
-    tools.set("go", ["version"]);
-    tools.set("golangci-lint", ["version"]);
+    tools.set("go", { args: ["version"] });
+    tools.set("golangci-lint", { args: ["version"] });
   }
   if (stacks.includes("rust")) {
-    tools.set("cargo", ["--version"]);
+    tools.set("cargo", { args: ["--version"] });
+    tools.set("sccache", {
+      args: ["--version"],
+      remediation:
+        'Install sccache and set rustc-wrapper = "sccache" in ~/.cargo/config.toml to share Rust artifacts across worktrees',
+    });
+    tools.set("cargo-nextest", {
+      args: ["--version"],
+      remediation:
+        "Install cargo-nextest for faster parallel Rust test execution",
+    });
   }
 
   const checks: DoctorCheck[] = [];
-  for (const [tool, versionArgs] of tools) {
-    const res = exec(tool, versionArgs, targetDir);
+  for (const [tool, spec] of tools) {
+    const res = exec(tool, spec.args, targetDir);
     checks.push(
       res.status === 0
         ? {
@@ -396,6 +411,9 @@ function checkStackLinters(
             category: "linters",
             status: "warn",
             summary: `${tool} not found on PATH`,
+            ...(spec.remediation !== undefined
+              ? { remediation: spec.remediation }
+              : {}),
           },
     );
   }

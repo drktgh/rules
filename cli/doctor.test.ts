@@ -251,4 +251,73 @@ describe("rules doctor", () => {
     expect(report.checks.find((c) => c.id === "hooks/path")).toBeUndefined();
     expect(report.checks.find((c) => c.id === "agents/hooks")).toBeUndefined();
   });
+
+  test("checks cargo, sccache, and cargo-nextest for rust stack and warns gracefully when optional tools are missing", () => {
+    const targetDir = createTempRepo();
+    syncTarget({
+      repoRoot: REPO_ROOT,
+      targetDir,
+      stacks: ["rust"],
+      agents: [],
+      hooks: false,
+      ci: false,
+      github: false,
+      templates: false,
+      force: false,
+      dryRun: false,
+    });
+
+    const missingRunner: ExecRunner = (cmd, args) => {
+      if (cmd === "cargo") {
+        return { status: 0, stdout: "cargo 1.100.0\n", stderr: "" };
+      }
+      if (cmd === "but" || cmd === "ast-grep") {
+        return createHealthyExecRunner()(cmd, args, targetDir);
+      }
+      return { status: 1, stdout: "", stderr: "not installed" };
+    };
+
+    const warnReport = runDoctor({
+      repoRoot: REPO_ROOT,
+      targetDir,
+      execRunner: missingRunner,
+    });
+    expect(warnReport.ok).toBe(true);
+    expect(warnReport.checks.find((c) => c.id === "linters/cargo")?.status).toBe(
+      "pass",
+    );
+    const sccacheWarn = warnReport.checks.find(
+      (c) => c.id === "linters/sccache",
+    );
+    expect(sccacheWarn?.status).toBe("warn");
+    expect(sccacheWarn?.remediation).toContain("~/.cargo/config.toml");
+    const nextestWarn = warnReport.checks.find(
+      (c) => c.id === "linters/cargo-nextest",
+    );
+    expect(nextestWarn?.status).toBe("warn");
+    expect(nextestWarn?.remediation).toContain("cargo-nextest");
+
+    const installedRunner: ExecRunner = (cmd, args) => {
+      if (cmd === "sccache") {
+        return { status: 0, stdout: "sccache 0.17.0\n", stderr: "" };
+      }
+      if (cmd === "cargo-nextest") {
+        return { status: 0, stdout: "cargo-nextest 0.9.0\n", stderr: "" };
+      }
+      return missingRunner(cmd, args, targetDir);
+    };
+
+    const passReport = runDoctor({
+      repoRoot: REPO_ROOT,
+      targetDir,
+      execRunner: installedRunner,
+    });
+    expect(passReport.ok).toBe(true);
+    expect(
+      passReport.checks.find((c) => c.id === "linters/sccache")?.status,
+    ).toBe("pass");
+    expect(
+      passReport.checks.find((c) => c.id === "linters/cargo-nextest")?.status,
+    ).toBe("pass");
+  });
 });

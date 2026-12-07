@@ -21,6 +21,19 @@
 3. **Typed Error Design**: Use `thiserror` for structured library/domain errors; reserve `anyhow` or `eyre` for binary entrypoints.
 4. **`unsafe` Discipline**: Every `unsafe` block must carry an immediate `// SAFETY: ...` comment proving the invariants upheld.
 
+## Compilation & Build Speed
+
+1. **Portable `Cargo.toml` profiles**:
+   - `[profile.dev]` `debug = "line-tables-only"` — cuts link times and `target/` size while preserving `file:line` backtraces.
+   - `[profile.dev.build-override]` `opt-level = 3` — speeds up proc-macros (`serde`, `tracing`, `clap`, `sqlx`) and build scripts during dev builds.
+   - `[profile.release]` `lto = "thin"` and `strip = "symbols"` (add `panic = "abort"` on binaries when unwinding is not needed).
+2. **Dependency & workspace hygiene**:
+   - Set `default-features = false` on heavy crates (`tokio`, `reqwest`, `serde`) and enable only required features.
+   - Split large repositories into a Cargo workspace so sibling crates compile in parallel and untouched crates stay cached.
+   - Keep generic functions thin by delegating heavy non-generic logic to concrete inner helpers, and profile bottlenecks with `cargo build --timings`.
+3. **Machine-local acceleration (`~/.cargo/config.toml`)**:
+   - Keep custom linkers (`mold` / `lld`) and shared compiler wrappers (`sccache`) in `~/.cargo/config.toml` rather than committing a repo `.cargo/config.toml` that assumes host-specific tools. Using `sccache` shares compiled dependency artifacts across `but worktree` directories and parallel AI agents.
+
 ## Examples
 
 ### Good

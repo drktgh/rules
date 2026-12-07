@@ -15,5 +15,6 @@ Use this skill when writing or reviewing Rust crates.
 2. **Error handling**: Propagate errors with `?` / `.ok_or_else(...)`; never use `.unwrap()`, `todo!()`, or `unimplemented!()` in non-test code. Use `thiserror` for library errors.
 3. **`unsafe` invariants**: Document every `unsafe` block with `// SAFETY: ...`.
 4. **Verify**: Run `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo nextest run`, and `ast-grep scan --error`.
+5. **Build speed**: Trim crate features (`default-features = false`), tune `[profile.dev]`/`[profile.release]` in `Cargo.toml`, measure slow builds with `cargo build --timings`, and keep `mold`/`sccache` machine-local in `~/.cargo/config.toml`.
 
 See `.rules/rust/rules.md` for examples.
