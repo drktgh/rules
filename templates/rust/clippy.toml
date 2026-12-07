@@ -10,6 +10,18 @@
 # unimplemented = "deny"
 # print_stdout = "deny"
 # print_stderr = "deny"
+#
+# Recommended compile-speed & release profiles in Cargo.toml:
+#
+# [profile.dev]
+# debug = "line-tables-only"
+#
+# [profile.dev.build-override]
+# opt-level = 3
+#
+# [profile.release]
+# lto = "thin"
+# strip = "symbols"
 
 msrv = "1.80.0"
 allow-dbg-in-tests = true
